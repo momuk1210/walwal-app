@@ -16,6 +16,25 @@ export const AppPermissionModal: React.FC<AppPermissionModalProps> = ({ onClose 
       localStorage.setItem('WALWAL_PERM_CAMERA', 'true');
       localStorage.setItem('WALWAL_PERM_MIC', 'true');
       localStorage.setItem('WALWAL_PERM_LOCATION', 'true');
+
+      // 사용자의 명시적 터치 제스처 시점에서 카메라+마이크를 1회 동시 요청 (모달 닫힘을 블로킹하지 않음)
+      if (typeof navigator !== 'undefined' && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: { echoCancellation: true, noiseSuppression: true }
+        }).then((stream) => {
+          (window as any).__WALWAL_CAMERA_STREAM__ = stream;
+        }).catch(() => {
+          navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' } },
+            audio: false
+          }).then((stream) => {
+            (window as any).__WALWAL_CAMERA_STREAM__ = stream;
+          }).catch((vidErr) => {
+            console.log('User denied camera in permission modal:', vidErr);
+          });
+        });
+      }
     } catch (e) {
       console.warn('Failed to save permission consent:', e);
     }

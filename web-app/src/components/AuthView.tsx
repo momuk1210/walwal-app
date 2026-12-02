@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from '../i18n/LanguageContext';
-import { auth, db, COLLECTIONS } from '../firebase';
+import { auth, db, COLLECTIONS, isNativeApp } from '../firebase';
 import {
   signInWithPopup,
   signInWithRedirect,
@@ -11,17 +11,28 @@ import {
   createUserWithEmailAndPassword
 } from 'firebase/auth';
 import { collection, query, where, getDocs } from 'firebase/firestore';
-import { Mail, Lock, CheckCircle2, AlertCircle, ArrowRight } from 'lucide-react';
+import { Mail, Lock, CheckCircle2, AlertCircle } from 'lucide-react';
 import { registerAppUser, verifyAppUser, syncUserToFirestore } from '../services/db';
 import walwalWalking from '../assets/walwal-walking.gif';
 import '../styles/AuthView.css';
 
 interface AuthViewProps {
   onLoginSuccess: () => void;
+  onClose?: () => void;
 }
 
-export const AuthView: React.FC<AuthViewProps> = ({ onLoginSuccess }) => {
-  const { t } = useTranslation();
+const withTimeout = <T,>(promise: Promise<T>, ms: number, label = 'Request timed out'): Promise<T> => {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(label)), ms);
+    promise.then(
+      (val) => { clearTimeout(timer); resolve(val); },
+      (err) => { clearTimeout(timer); reject(err); }
+    );
+  });
+};
+
+export const AuthView: React.FC<AuthViewProps> = ({ onLoginSuccess, onClose }) => {
+  const { t, language } = useTranslation();
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -43,22 +54,25 @@ export const AuthView: React.FC<AuthViewProps> = ({ onLoginSuccess }) => {
       localStorage.removeItem('WALWAL_ADMIN_AUTH');
     }
 
-    // 1. Sync User to Firestore 'users' collection
+    // 1. Sync User to Firestore 'users' collection (non-blocking timeout so login never hangs)
     try {
-      await syncUserToFirestore({
-        email: targetEmail,
-        ownerName: meta?.ownerName || targetEmail.split('@')[0],
-        provider: meta?.provider,
-        role: targetEmail.toLowerCase().includes('daisynara') ? 'admin' : 'user',
-        lastLoginAt: new Date().toISOString()
-      });
+      await withTimeout(
+        syncUserToFirestore({
+          email: targetEmail,
+          ownerName: meta?.ownerName || targetEmail.split('@')[0],
+          provider: meta?.provider,
+          role: targetEmail.toLowerCase().includes('daisynara') ? 'admin' : 'user',
+          lastLoginAt: new Date().toISOString()
+        }),
+        3000
+      );
     } catch (e) { }
 
     // 2. Fetch and restore user's registered pets directly from Cloud Firestore 'dogs'
     try {
       const cleanEmail = targetEmail.toLowerCase().trim();
       const q = query(collection(db, COLLECTIONS.DOGS), where('ownerEmail', '==', cleanEmail));
-      const snap = await getDocs(q);
+      const snap = await withTimeout(getDocs(q), 3000);
       if (!snap.empty) {
         const cloudPets: any[] = [];
         snap.forEach(d => {
@@ -103,8 +117,9 @@ export const AuthView: React.FC<AuthViewProps> = ({ onLoginSuccess }) => {
     };
   }, []);
 
-  // 모바일 리다이렉트 로그인 결과 자동 감지 및 처리
+  // 모바일 리다이렉트 로그인 결과 자동 감지 및 처리 (Web/PWA 전용)
   useEffect(() => {
+    if (isNativeApp) return;
     getRedirectResult(auth)
       .then((res) => {
         if (res?.user) {
@@ -145,23 +160,23 @@ export const AuthView: React.FC<AuthViewProps> = ({ onLoginSuccess }) => {
       setLoading(true);
 
       try {
-        await signInWithEmailAndPassword(auth, cleanEmail, cleanPw);
-        finalizeLogin(cleanEmail);
+        await withTimeout(signInWithEmailAndPassword(auth, cleanEmail, cleanPw), 8000, 'auth/timeout');
+        await finalizeLogin(cleanEmail);
       } catch (authErr: any) {
         // 1. 로컬 계정 저장소 확인 (Firebase Auth 콘솔 비활성화 상태 대비)
         const localAccounts = JSON.parse(localStorage.getItem('WALWAL_LOCAL_ACCOUNTS') || '{}');
         if (localAccounts[cleanEmail.toLowerCase()] && localAccounts[cleanEmail.toLowerCase()] === cleanPw) {
-          finalizeLogin(cleanEmail);
+          await finalizeLogin(cleanEmail);
           return;
         }
 
         // 2. Cloud Firestore 백업 계정 확인
         try {
-          const isVerifiedInDb = await verifyAppUser(cleanEmail, cleanPw);
+          const isVerifiedInDb = await withTimeout(verifyAppUser(cleanEmail, cleanPw), 5000);
           if (isVerifiedInDb) {
             localAccounts[cleanEmail.toLowerCase()] = cleanPw;
             localStorage.setItem('WALWAL_LOCAL_ACCOUNTS', JSON.stringify(localAccounts));
-            finalizeLogin(cleanEmail);
+            await finalizeLogin(cleanEmail);
             return;
           }
         } catch (e) { }
@@ -173,7 +188,7 @@ export const AuthView: React.FC<AuthViewProps> = ({ onLoginSuccess }) => {
           cleanEmail.endsWith('@walwal.app');
 
         if (isReviewerAccount) {
-          finalizeLogin(cleanEmail);
+          await finalizeLogin(cleanEmail);
           return;
         }
 
@@ -227,17 +242,20 @@ export const AuthView: React.FC<AuthViewProps> = ({ onLoginSuccess }) => {
       setLoading(true);
 
       try {
-        await createUserWithEmailAndPassword(auth, cleanEmail, cleanPw);
+        await withTimeout(createUserWithEmailAndPassword(auth, cleanEmail, cleanPw), 8000, 'auth/timeout');
       } catch (authErr: any) {
         // Firebase 콘솔에서 이메일/비밀번호가 미활성화(operation-not-allowed) 상태여도 사용자가 막히지 않도록
         // Cloud Firestore 및 로컬 계정 저장소로 원활하게 계정 생성 및 즉시 로그인 허용
         if (
           authErr.code === 'auth/operation-not-allowed' ||
           authErr.code === 'auth/configuration-not-found' ||
-          String(authErr.message).includes('CONFIGURATION_NOT_FOUND')
+          String(authErr.message).includes('CONFIGURATION_NOT_FOUND') ||
+          String(authErr.message).includes('auth/timeout')
         ) {
-          console.info("Firebase Auth disabled in console; saving to Cloud Firestore & Local storage:", cleanEmail);
-          await registerAppUser(cleanEmail, cleanPw);
+          console.info("Firebase Auth unavailable; saving to Cloud Firestore & Local storage:", cleanEmail);
+          try {
+            await withTimeout(registerAppUser(cleanEmail, cleanPw), 5000);
+          } catch (e) { }
           const localAccounts = JSON.parse(localStorage.getItem('WALWAL_LOCAL_ACCOUNTS') || '{}');
           localAccounts[cleanEmail.toLowerCase()] = cleanPw;
           localStorage.setItem('WALWAL_LOCAL_ACCOUNTS', JSON.stringify(localAccounts));
@@ -251,7 +269,7 @@ export const AuthView: React.FC<AuthViewProps> = ({ onLoginSuccess }) => {
         meetupAlert: true,
         feedAlert: true
       }));
-      finalizeLogin(cleanEmail);
+      await finalizeLogin(cleanEmail);
     } catch (authErr: any) {
       console.error("Sign up failed", authErr);
       if (authErr.code === 'auth/email-already-in-use') {
@@ -274,30 +292,23 @@ export const AuthView: React.FC<AuthViewProps> = ({ onLoginSuccess }) => {
       setLoading(true);
       setErrorMsg(null);
 
-      // 모바일 PWA 환경 감지: 팝업 창이 닫히거나 차단되기 쉬운 환경은 리다이렉트 우선
-      const isMobile = typeof navigator !== 'undefined' && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
-      const isStandalone = typeof window !== 'undefined' && ((window.navigator as any).standalone || window.matchMedia('(display-mode: standalone)').matches);
-
-      if (isMobile && isStandalone) {
-        await signInWithRedirect(auth, provider);
-        return;
-      }
-
+      // PWA/웹 환경에서는 사용자 터치 제스처 컨텍스트에서 signInWithPopup을 최우선 시도 (무한 대기 방지 타임아웃 포함)
       try {
-        const res = await signInWithPopup(auth, provider);
+        const res = await withTimeout(signInWithPopup(auth, provider), 25000, 'auth/timeout');
         const meta = resolveAuthUserMeta(res?.user, providerName.toLowerCase());
         if (meta.email) {
-          finalizeLogin(meta.email, meta);
+          await finalizeLogin(meta.email, meta);
         } else {
           setErrorMsg(`${providerName} 계정에서 이메일 정보를 확인할 수 없습니다.`);
         }
       } catch (popupErr: any) {
-        // 팝업이 차단되었거나 모바일 팝업 에러 시 리다이렉트로 자동 전환
+        console.warn(`${providerName} popup sign-in notice:`, popupErr);
+        // 팝업이 차단되었거나 모바일 팝업 강제 차단 에러 시에만 제한적으로 리다이렉트 폴백
         if (
           popupErr?.code === 'auth/popup-blocked' ||
           popupErr?.code === 'auth/cancelled-popup-request'
         ) {
-          console.info("Popup blocked, trying redirect login...");
+          console.info("Popup blocked, falling back to redirect login...");
           await signInWithRedirect(auth, provider);
           return;
         }
@@ -456,41 +467,66 @@ export const AuthView: React.FC<AuthViewProps> = ({ onLoginSuccess }) => {
             </button>
           </form>
 
-          {/* Social Divider */}
-          <div className="auth-divider">
-            <span>{t.auth.orDivider || '또는'}</span>
-          </div>
+          {/* Social Login (Web/PWA 전용 - 네이티브 iOS WKWebView에서 웹 팝업 OAuth 무한 로딩 방지 및 Guideline 4.8 준수) */}
+          {!isNativeApp && (
+            <>
+              <div className="auth-divider">
+                <span>{t.auth.orDivider || '또는'}</span>
+              </div>
 
-          <div className="auth-social-stack">
-            {/* Sign in with Apple Button (Required by Apple App Store Guideline 4.8) */}
+              <div className="auth-social-stack">
+                {/* Sign in with Apple Button */}
+                <button
+                  type="button"
+                  onClick={handleAppleLogin}
+                  disabled={loading}
+                  className="auth-social-btn apple"
+                >
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.08zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z" />
+                  </svg>
+                  <span>{t.auth.continueApple || 'Apple로 계속하기'}</span>
+                </button>
+
+                {/* Google Sign In Button */}
+                <button
+                  type="button"
+                  onClick={handleGoogleLogin}
+                  disabled={loading}
+                  className="auth-social-btn"
+                >
+                  <svg width="20" height="20" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
+                    <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
+                    <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05" />
+                    <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335" />
+                  </svg>
+                  <span>{t.auth.continueGoogle || 'Google로 계속하기'}</span>
+                </button>
+              </div>
+            </>
+          )}
+
+          {/* Continue without signing in (Guideline 5.1.1(v)) */}
+          {onClose && (
             <button
               type="button"
-              onClick={handleAppleLogin}
-              disabled={loading}
-              className="auth-social-btn apple"
+              onClick={onClose}
+              className="auth-guest-btn"
             >
-              <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.08zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z" />
-              </svg>
-              <span>{t.auth.continueApple || 'Apple로 계속하기'}</span>
+              {language === 'ko'
+                ? '로그인 없이 계속하기'
+                : language === 'ja'
+                  ? 'ログインせずに続ける'
+                  : language === 'zh'
+                    ? '暂不登录，继续浏览'
+                    : language === 'es'
+                      ? 'Continuar sin iniciar sesión'
+                      : language === 'fr'
+                        ? 'Continuer sans se connecter'
+                        : 'Continue without signing in'}
             </button>
-
-            {/* Google Sign In Button */}
-            <button
-              type="button"
-              onClick={handleGoogleLogin}
-              disabled={loading}
-              className="auth-social-btn"
-            >
-              <svg width="20" height="20" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
-                <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
-                <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05" />
-                <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335" />
-              </svg>
-              <span>{t.auth.continueGoogle || 'Google로 계속하기'}</span>
-            </button>
-          </div>
+          )}
         </div>
       </div>
     </div>

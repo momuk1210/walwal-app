@@ -663,9 +663,32 @@ export const ARCameraView: React.FC<ARCameraViewProps> = ({
   };
 
 
+  const connectAudioSource = (stream: MediaStream) => {
+    try {
+      const audioTracks = stream.getAudioTracks();
+      if (audioTracks.length === 0) return;
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (AudioCtx) {
+        if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+          audioCtxRef.current = new AudioCtx();
+        }
+        if (audioCtxRef.current.state === 'suspended') {
+          audioCtxRef.current.resume().catch(() => { });
+        }
+        const source = audioCtxRef.current.createMediaStreamSource(stream);
+        const analyser = audioCtxRef.current.createAnalyser();
+        analyser.fftSize = 256;
+        source.connect(analyser);
+        analyserRef.current = analyser;
+      }
+    } catch (ctxErr) {
+      console.warn('Audio analyzer error:', ctxErr);
+    }
+  };
+
   const stopMicStream = () => {
     if (audioStreamRef.current) {
-      audioStreamRef.current.getTracks().forEach(t => {
+      audioStreamRef.current.getAudioTracks().forEach(t => {
         try { t.stop(); } catch (e) { }
       });
       audioStreamRef.current = null;
@@ -679,7 +702,15 @@ export const ARCameraView: React.FC<ARCameraViewProps> = ({
       stopMicStream();
       return null;
     }
+    // 1. 이미 globalCameraStream 또는 liveStreamRef에 오디오 트랙이 살아있다면 재사용 (재요청 방지)
+    const activeStream: MediaStream | null = globalCameraStream || liveStreamRef.current || (window as any).__WALWAL_CAMERA_STREAM__;
+    if (activeStream && activeStream.getAudioTracks().some((t: MediaStreamTrack) => t.readyState === 'live')) {
+      audioStreamRef.current = activeStream;
+      connectAudioSource(activeStream);
+      return activeStream;
+    }
     if (audioStreamRef.current && audioStreamRef.current.getAudioTracks().some(t => t.readyState === 'live')) {
+      connectAudioSource(audioStreamRef.current);
       return audioStreamRef.current;
     }
     try {
@@ -688,22 +719,7 @@ export const ARCameraView: React.FC<ARCameraViewProps> = ({
         video: false
       });
       audioStreamRef.current = micStream;
-      try {
-        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-        if (AudioCtx) {
-          if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
-            audioCtxRef.current = new AudioCtx();
-          }
-          if (audioCtxRef.current.state === 'suspended') {
-            audioCtxRef.current.resume().catch(() => { });
-          }
-          const source = audioCtxRef.current.createMediaStreamSource(micStream);
-          const analyser = audioCtxRef.current.createAnalyser();
-          analyser.fftSize = 256;
-          source.connect(analyser);
-          analyserRef.current = analyser;
-        }
-      } catch (ctxErr) { }
+      connectAudioSource(micStream);
       return micStream;
     } catch (err) {
       console.warn('Microphone stream unavailable:', err);
@@ -804,11 +820,28 @@ export const ARCameraView: React.FC<ARCameraViewProps> = ({
           return null;
         }
 
-        // iOS WebKit OverconstrainedError 방지를 위해 ideal facingMode 사용
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: cameraFacingMode } },
-          audio: false
-        });
+        const wantMic = isMicEnabledRef.current && localStorage.getItem('WALWAL_PERM_MIC') !== 'false';
+        let stream: MediaStream | null = null;
+
+        try {
+          // 비디오와 오디오를 단 1개의 요청으로 통합 호출 -> 브라우저 권한 팝업을 단 1회로 통합
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: cameraFacingMode } },
+            audio: wantMic ? { echoCancellation: true, noiseSuppression: true } : false
+          });
+        } catch (combinedErr) {
+          try {
+            // 마이크 권한 거부 또는 오디오 하드웨어 에러 시 비디오 단독 폴백
+            stream = await navigator.mediaDevices.getUserMedia({
+              video: { facingMode: { ideal: cameraFacingMode } },
+              audio: false
+            });
+          } catch (vidErr) {
+            console.log('Camera initialization error:', vidErr);
+            setHasLiveStream(false);
+            return null;
+          }
+        }
 
         globalCameraStream = stream;
         (window as any).__WALWAL_CAMERA_STREAM__ = stream;
@@ -830,9 +863,11 @@ export const ARCameraView: React.FC<ARCameraViewProps> = ({
 
         setHasLiveStream(true);
         setIsCameraLive(true);
-        if (isMicEnabledRef.current) {
+        if (wantMic) {
+          if (stream.getAudioTracks().length > 0) {
+            connectAudioSource(stream);
+          }
           setAudioLevel(48);
-          startMicStream().catch(() => { });
         } else {
           setAudioLevel(0);
         }
@@ -1782,7 +1817,7 @@ export const ARCameraView: React.FC<ARCameraViewProps> = ({
               {/* 소리 녹화 켬/끄기 버튼 */}
               <button
                 type="button"
-                className={`button ${isMicEnabled ? 'active' : ''}`}
+                className={`button hidden ${isMicEnabled ? 'active' : ''}`}
                 title={isMicEnabled ? (language === 'ko' ? '소리 녹화 끄기' : 'Mute Mic') : (language === 'ko' ? '소리 녹화 켜기' : 'Unmute Mic')}
                 onClick={(e) => {
                   e.stopPropagation();

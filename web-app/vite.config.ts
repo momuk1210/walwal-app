@@ -41,7 +41,7 @@ export default defineConfig({
         maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
         skipWaiting: true,
         clientsClaim: true,
-        navigateFallbackDenylist: [/^\/privacy/, /^\/terms/, /\.html$/],
+        navigateFallbackDenylist: [/^\/privacy/, /^\/terms/, /^\/support/, /^\/delete-account/, /\.html$/],
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,jpg,jpeg}'],
         runtimeCaching: [
           {
@@ -64,7 +64,7 @@ export default defineConfig({
   ],
   server: {
     host: true,
-    port: 5173,
+    port: 5174,
     proxy: {
       '/ollama': {
         target: 'http://localhost:11434',

@@ -182,6 +182,10 @@
   color: #fff;
 }
 
+.hidden {
+  display: none !important;
+}
+
 .ar-camera-container {
   position: relative;
   flex: 1;

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Download, X, Share, PlusSquare, Smartphone, ArrowDown } from 'lucide-react';
 import { useTranslation } from '../i18n/LanguageContext';
+import { isNativeApp } from '../firebase';
 
 export interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -93,6 +94,8 @@ export const PWAInstallBanner: React.FC = () => {
     setDismissed(true);
     sessionStorage.setItem('WALWAL_PWA_BANNER_DISMISSED', 'true');
   };
+
+  if (isNativeApp) return null;
 
   if (!canInstall || dismissed) {
     // Even if banner is hidden, keep the modal listener active

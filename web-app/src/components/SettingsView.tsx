@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation, Language } from '../i18n/LanguageContext';
-import { auth } from '../firebase';
+import { auth, isNativeApp } from '../firebase';
 import {
   signOut,
   deleteUser,
@@ -22,6 +22,7 @@ import {
   Shield,
   HelpCircle,
   FileText,
+  LogIn,
   LogOut,
   Trash2,
   ChevronRight,
@@ -545,67 +546,85 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
             {/* 이메일 주소 및 구글/이메일 아이콘 */}
             <div className="settings-account-header">
               <span className="settings-account-email">
-                {userEmail || (language === 'ko' ? '로그인되지 않음' : 'Not Logged In')}
+                {userEmail || (language === 'ko' ? '게스트 모드 (로그인 안 됨)' : 'Guest Mode (Not Signed In)')}
               </span>
-              <span className="settings-account-provider-badge" title={isAppleUser ? 'Apple 계정' : isGoogleUser ? 'Google 계정' : '이메일 계정'}>
-                {isAppleUser ? (
-                  <AppleIcon size={17} />
-                ) : isGoogleUser ? (
-                  <GoogleIcon size={18} />
-                ) : (
-                  <Mail size={18} className="settings-account-provider-mail" />
-                )}
-              </span>
+              {userEmail && (
+                <span className="settings-account-provider-badge" title={isAppleUser ? 'Apple 계정' : isGoogleUser ? 'Google 계정' : '이메일 계정'}>
+                  {isAppleUser ? (
+                    <AppleIcon size={17} />
+                  ) : isGoogleUser ? (
+                    <GoogleIcon size={18} />
+                  ) : (
+                    <Mail size={18} className="settings-account-provider-mail" />
+                  )}
+                </span>
+              )}
               {isDaisynara && (
                 <span className="settings-account-admin-crown" title="관리자">👑</span>
               )}
             </div>
 
-            {/* 2x2 버튼:
-                비밀번호변경 | 로그아웃
-                회원탈퇴     | 관리자콘솔(admin) */}
-            <div className="settings-account-grid">
-              <button
-                type="button"
-                className="settings-account-action-btn"
-                onClick={handleOpenPasswordModal}
-              >
-                <Key size={15} />
-                <span>{language === 'ko' ? '비밀번호 변경' : 'Change Password'}</span>
-              </button>
-
-              <button
-                type="button"
-                className="settings-account-action-btn"
-                onClick={handleLogout}
-              >
-                <LogOut size={15} />
-                <span>{t.settings?.logout || '로그아웃'}</span>
-              </button>
-
-              <button
-                type="button"
-                className={`settings-account-action-btn destructive ${!isDaisynara ? 'full-width' : ''}`}
-                onClick={handleDeleteAccount}
-              >
-                <Trash2 size={15} />
-                <span>{t.settings?.deleteAccount || '회원 탈퇴'}</span>
-              </button>
-
-              {isDaisynara && (
+            {!userEmail ? (
+              <div className="settings-account-grid">
                 <button
                   type="button"
-                  className="settings-account-action-btn admin active"
+                  className="settings-account-action-btn full-width"
                   onClick={() => {
-                    window.dispatchEvent(new CustomEvent('walwal_switch_tab', { detail: 'admin' }));
+                    window.dispatchEvent(new CustomEvent('walwal_open_auth'));
                     onClose();
                   }}
                 >
-                  <Shield size={15} />
-                  <span>{language === 'ko' ? '관리자콘솔(admin)' : 'Admin Console'}</span>
+                  <LogIn size={15} />
+                  <span>{language === 'ko' ? '로그인 / 회원가입' : 'Sign In / Sign Up'}</span>
                 </button>
-              )}
-            </div>
+              </div>
+            ) : (
+              /* 2x2 버튼:
+                  비밀번호변경 | 로그아웃
+                  회원탈퇴     | 관리자콘솔(admin) */
+              <div className="settings-account-grid">
+                <button
+                  type="button"
+                  className="settings-account-action-btn"
+                  onClick={handleOpenPasswordModal}
+                >
+                  <Key size={15} />
+                  <span>{language === 'ko' ? '비밀번호 변경' : 'Change Password'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="settings-account-action-btn"
+                  onClick={handleLogout}
+                >
+                  <LogOut size={15} />
+                  <span>{t.settings?.logout || '로그아웃'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`settings-account-action-btn destructive ${!isDaisynara ? 'full-width' : ''}`}
+                  onClick={handleDeleteAccount}
+                >
+                  <Trash2 size={15} />
+                  <span>{t.settings?.deleteAccount || '회원 탈퇴'}</span>
+                </button>
+
+                {isDaisynara && (
+                  <button
+                    type="button"
+                    className="settings-account-action-btn admin active"
+                    onClick={() => {
+                      window.dispatchEvent(new CustomEvent('walwal_switch_tab', { detail: 'admin' }));
+                      onClose();
+                    }}
+                  >
+                    <Shield size={15} />
+                    <span>{language === 'ko' ? '관리자콘솔(admin)' : 'Admin Console'}</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -669,17 +688,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
               </select>
             }
           />
-          <ListItem
-            icon={<Download size={24} />}
-            title={t.settings?.pwaInstallTitle || "앱 다운로드 / 홈 화면에 설치"}
-            subtitle={t.settings?.pwaInstallSubtitle || "홈 화면에 PWA 앱으로 추가하여 전체 화면으로 사용"}
-            onClick={async () => {
-              const installed = await triggerPWAInstall();
-              if (!installed) {
-                openPWAInstallGuide();
-              }
-            }}
-          />
+          {!isNativeApp && (
+            <ListItem
+              icon={<Download size={24} />}
+              title={t.settings?.pwaInstallTitle || "앱 다운로드 / 홈 화면에 설치"}
+              subtitle={t.settings?.pwaInstallSubtitle || "홈 화면에 PWA 앱으로 추가하여 전체 화면으로 사용"}
+              onClick={async () => {
+                const installed = await triggerPWAInstall();
+                if (!installed) {
+                  openPWAInstallGuide();
+                }
+              }}
+            />
+          )}
         </Section>
 
         {/* Permissions */}

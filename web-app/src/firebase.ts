@@ -1,7 +1,31 @@
 import { initializeApp, getApps } from "firebase/app";
-import { getAuth, onAuthStateChanged, signInAnonymously } from "firebase/auth";
+import {
+  getAuth,
+  initializeAuth,
+  browserLocalPersistence,
+  onAuthStateChanged,
+  signInAnonymously,
+  type Auth,
+} from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 import { getStorage } from "firebase/storage";
+import { Capacitor } from "@capacitor/core";
+
+export const isNativeApp = Capacitor.isNativePlatform();
+
+const createSafeAuth = (firebaseApp: ReturnType<typeof initializeApp>): Auth => {
+  // Capacitor iOS WKWebView에서 Firebase Auth 기본 IndexedDB persistence가 무한 대기(hang)하는 현상 방지
+  if (isNativeApp) {
+    try {
+      return initializeAuth(firebaseApp, {
+        persistence: browserLocalPersistence,
+      });
+    } catch {
+      return getAuth(firebaseApp);
+    }
+  }
+  return getAuth(firebaseApp);
+};
 
 // Real Firebase config for walwal-app (Used for Auth domain & Hosting)
 const authConfig = {
@@ -26,11 +50,11 @@ const dbConfig = {
 
 // Initialize default app for Auth
 const app = getApps().length > 0 ? getApps()[0] : initializeApp(authConfig);
-export const auth = getAuth(app);
+export const auth = createSafeAuth(app);
 
 // Initialize database app for Cloud Firestore & Storage
 const dbApp = getApps().find(a => a.name === 'dbApp') || initializeApp(dbConfig, 'dbApp');
-export const dbAuth = getAuth(dbApp);
+export const dbAuth = createSafeAuth(dbApp);
 export const db = getFirestore(dbApp);
 export const storage = getStorage(dbApp);
 

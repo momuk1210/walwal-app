@@ -28,34 +28,31 @@ import { AppPermissionModal } from './components/AppPermissionModal';
 export type AppViewTab = NavTab | 'studio' | 'admin';
 
 function WalWalMain() {
-  const [appState, setAppState] = useState<'loading' | 'auth' | 'paywall' | 'main'>(() => {
-    const savedLoggedIn = localStorage.getItem('walwal_logged_in');
-    const savedState = localStorage.getItem('walwal_app_state');
-    if (savedLoggedIn === 'true' || savedState === 'main') {
-      return 'main';
-    }
-    return 'loading';
-  });
+  // Apple Guideline 5.1.1(v) & 2.1(a):
+  // 로그인 없이 즉시 핵심 기능(AR 카메라, 동네친구, 스냅스, 산책 트래킹 등)을 이용할 수 있도록
+  // 로딩 블로킹 및 강제 로그인 화면 없이 바로 메인('main')으로 진입
+  const [appState, setAppState] = useState<'auth' | 'paywall' | 'main'>('main');
   const [user, setUser] = useState<User | null>(null);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
       if (currentUser) {
-        setAppState('main');
         localStorage.setItem('walwal_logged_in', 'true');
         localStorage.setItem('walwal_app_state', 'main');
-      } else {
-        const savedLoggedIn = localStorage.getItem('walwal_logged_in');
-        const savedState = localStorage.getItem('walwal_app_state');
-        if (savedLoggedIn === 'true' || savedState === 'main') {
-          setAppState('main');
-        } else {
-          setAppState('auth');
+        if (currentUser.email) {
+          localStorage.setItem('WALWAL_USER_EMAIL', currentUser.email);
+          localStorage.setItem('walwal_user_email', currentUser.email);
         }
       }
     });
     return () => unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    const handleOpenAuth = () => setAppState('auth');
+    window.addEventListener('walwal_open_auth', handleOpenAuth);
+    return () => window.removeEventListener('walwal_open_auth', handleOpenAuth);
   }, []);
 
   const [currentTab, setCurrentTab] = useState<AppViewTab>('ar');
@@ -213,19 +210,16 @@ function WalWalMain() {
     );
   }
 
-  if (appState === 'loading') {
-    return (
-      <div className="app-loading-screen">
-        <h2 className="app-loading-title">Loading...</h2>
-      </div>
-    );
-  }
-
   if (appState === 'auth') {
-    return <AuthView onLoginSuccess={() => {
-      localStorage.setItem('walwal_app_state', 'main');
-      setAppState('main');
-    }} />;
+    return (
+      <AuthView
+        onLoginSuccess={() => {
+          localStorage.setItem('walwal_app_state', 'main');
+          setAppState('main');
+        }}
+        onClose={() => setAppState('main')}
+      />
+    );
   }
 
 

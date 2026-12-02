@@ -404,3 +404,22 @@
     transform: rotate(360deg);
   }
 }
+
+.auth-guest-btn {
+  width: 100%;
+  margin-top: 14px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid #E2E8F0;
+  background: #F8FAFC;
+  color: #475569;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.auth-guest-btn:hover {
+  background: #F1F5F9;
+  color: #1E293B;
+}
