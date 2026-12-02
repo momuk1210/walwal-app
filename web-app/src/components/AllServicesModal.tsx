@@ -17,7 +17,7 @@ import {
   MessageSquare
 } from 'lucide-react';
 import { useTranslation, Language } from '../i18n/LanguageContext';
-import { getMockDogs, sanitizePetList } from '../data/mockDogs';
+import { sanitizePetList } from '../data/mockDogs';
 import '../styles/AllServicesModal.css';
 
 interface AllServicesModalProps {
@@ -360,20 +360,20 @@ export const AllServicesModal: React.FC<AllServicesModalProps> = ({
   const currentLang = (language as Language) in ALL_SERVICES_I18N ? (language as Language) : 'en';
   const tr = ALL_SERVICES_I18N[currentLang];
 
-  // Active dog info
+  // Active dog info (등록된 반려견이 있을 때만 표시 — 비로그인/미등록 상태에서 가짜 보리 노출 금지)
   const activeDog = useMemo(() => {
-    if (!isOpen) return getMockDogs(language)[0];
+    if (!isOpen) return null;
     try {
       const savedPets = localStorage.getItem('WALWAL_PETS');
       if (savedPets) {
         const parsed = JSON.parse(savedPets);
         if (Array.isArray(parsed) && parsed.length > 0) {
           const list = sanitizePetList(parsed, language);
-          return list[0] || getMockDogs(language)[0];
+          return list[0] || null;
         }
       }
     } catch (e) { }
-    return getMockDogs(language)[0];
+    return null;
   }, [language, isOpen]);
 
   // Categories with unified icon styling and 4-language support
