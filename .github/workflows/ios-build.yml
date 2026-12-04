@@ -89,7 +89,8 @@ jobs:
             CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY="Apple Distribution" \
             PROVISIONING_PROFILE="b78ad7f2-42b3-4ad4-8314-067f79d15ed3" \
-            PROVISIONING_PROFILE_SPECIFIER="WalWal AppStore Profile"
+            PROVISIONING_PROFILE_SPECIFIER="WalWal AppStore Profile" \
+            CURRENT_PROJECT_VERSION=$((${{ github.run_number }} + 10))
 
           cat <<EOF > $RUNNER_TEMP/ExportOptions.plist
           <?xml version="1.0" encoding="UTF-8"?>
