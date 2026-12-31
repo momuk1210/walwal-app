@@ -34,6 +34,7 @@ export interface TranslationSchema {
     welcomeSub: string;
     continueApple: string;
     continueGoogle: string;
+    continueKakao?: string;
     continueGuest?: string;
     tabLogin: string;
     tabSignUp: string;
@@ -332,6 +333,7 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
       "welcomeSub": "우리 아이의 마음을 소리와 몸짓으로 들려드려요",
       "continueApple": "Apple로 계속하기",
       "continueGoogle": "Google로 계속하기",
+      "continueKakao": "카카오로 계속하기",
       "continueGuest": "게스트로 시작하기",
       "tabLogin": "이메일 로그인",
       "tabSignUp": "회원가입",
@@ -694,6 +696,7 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
       "welcomeSub": "Understand your pet's true feelings through sounds and body gestures",
       "continueApple": "Continue with Apple",
       "continueGoogle": "Continue with Google",
+      "continueKakao": "Continue with Kakao",
       "continueGuest": "Continue as Guest",
       "tabLogin": "Email Login",
       "tabSignUp": "Sign Up",
@@ -1055,6 +1058,7 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
       "welcomeSub": "鳴き声としぐさで愛犬の本当の気持ちを届けます",
       "continueApple": "Appleで続ける",
       "continueGoogle": "Googleで続ける",
+      "continueKakao": "カカオで続ける",
       "continueGuest": "ゲストとして開始",
       "tabLogin": "メールでログイン",
       "tabSignUp": "新規登録",
@@ -1415,6 +1419,7 @@ export const TRANSLATIONS: Record<Language, TranslationSchema> = {
       "welcomeSub": "Entiende las verdaderas emociones de tu perro con sonidos y gestos",
       "continueApple": "Continuar con Apple",
       "continueGoogle": "Continuar con Google",
+      "continueKakao": "Continuar con Kakao",
       "continueGuest": "Continuar como Invitado",
       "tabLogin": "Iniciar sesión con email",
       "tabSignUp": "Registrarse",

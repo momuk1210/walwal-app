@@ -224,6 +224,7 @@ export const frTranslation: TranslationSchema = {
     welcomeSub: "Comprenez les véritables émotions de votre chien grâce aux sons et mouvements",
     continueApple: "Continuer avec Apple",
     continueGoogle: "Continuer avec Google",
+    continueKakao: "Continuer avec Kakao",
     continueGuest: "Continuer en invité",
     tabLogin: "Connexion",
     tabSignUp: "Inscription",

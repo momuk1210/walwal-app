@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { X, LocateFixed, MapPin, Send, Heart, Sparkles } from 'lucide-react';
+import { X, LocateFixed, MapPin, Send, Heart, Sparkles, ShieldCheck, EyeOff } from 'lucide-react';
 import { DogProfile, getMockDogs, isSameDogName, getDefaultDogAvatar, normalizeDogProfile, sanitizePetList, localizeBreed, localizePersonalityTags } from '../data/mockDogs';
 import { useTranslation } from '../i18n/LanguageContext';
 import { OwnerNoteModal } from './OwnerNoteModal';
@@ -52,6 +52,102 @@ const formatDistance = (meters: number): string => {
   return `${(meters / 1000).toFixed(1)}km`;
 };
 
+// Apple Guideline 5.1.2(i): 자동 체크인 영구 저장 금지 (앱 실행 시마다 항상 미체크인 상태로 시작, 수동 체크인만 허용)
+let sessionMapCheckedIn = false;
+
+const CHECKIN_I18N: Record<string, {
+  barHidden: string;
+  barVisible: string;
+  btnCheckIn: string;
+  btnCheckOut: string;
+  modalTitle: string;
+  modalDesc: string;
+  modalNote: string;
+  btnDecline: string;
+  btnApprove: string;
+  privateMyLoc: string;
+  guideDesc: string;
+}> = {
+  ko: {
+    barHidden: '내 위치 비공개 중 (체크인 전)',
+    barVisible: '산책 체크인 중 · 주변 친구에게 위치 표시됨',
+    btnCheckIn: '산책 체크인',
+    btnCheckOut: '체크인 해제',
+    modalTitle: '지도에 내 위치 표시 (산책 체크인)',
+    modalDesc: '체크인하면 현재 산책 위치와 반려견 프로필이 주변 사용자들의 동네친구 지도에 표시되어 함께 산책하고 소통할 수 있습니다.',
+    modalNote: '원치 않으시면 거절하고 지도만 둘러보실 수 있습니다. 자동 체크인은 지원되지 않으며 언제든 체크인을 해제할 수 있습니다.',
+    btnDecline: '거절 (지도만 보기)',
+    btnApprove: '동의하고 체크인',
+    privateMyLoc: '내 위치 (비공개)',
+    guideDesc: '산책 체크인을 누르면 내 반려견이 지도에 표시되어 동네 친구들과 인사하고 산책할 수 있어요.'
+  },
+  en: {
+    barHidden: 'Location Hidden (Not Checked In)',
+    barVisible: 'Checked In · Visible to nearby friends',
+    btnCheckIn: 'Check In',
+    btnCheckOut: 'Check Out',
+    modalTitle: 'Display Location on Map (Manual Check-In)',
+    modalDesc: 'Checking in displays your current location and pet profile on the Nearby Friends map so nearby dog owners can connect and walk together.',
+    modalNote: 'You may decline this request and still browse the map. Automatic check-ins are never enabled—you must manually check in each time and can check out anytime.',
+    btnDecline: 'Decline',
+    btnApprove: 'Allow & Check In',
+    privateMyLoc: 'My Location (Hidden)',
+    guideDesc: 'Manually check in whenever you want your location displayed on the map to connect with nearby pet owners.'
+  },
+  ja: {
+    barHidden: '現在地は非公開（未チェックイン）',
+    barVisible: 'チェックイン中 · 周辺の友達に表示中',
+    btnCheckIn: '散歩チェックイン',
+    btnCheckOut: 'チェックイン解除',
+    modalTitle: 'マップへの現在地表示（手動チェックイン）',
+    modalDesc: 'チェックインすると、現在地と愛犬プロフィールが周辺ユーザーのマップに表示され、お散歩や交流ができます。',
+    modalNote: '拒否してもマップの閲覧は可能です。自動チェックインは行われず、いつでも解除できます。',
+    btnDecline: '拒否（閲覧のみ）',
+    btnApprove: '同意してチェックイン',
+    privateMyLoc: '現在地（非公開）',
+    guideDesc: '手動でチェックインした時のみ、マップ上にあなたの位置が表示されます。'
+  },
+  es: {
+    barHidden: 'Ubicación oculta (Sin registro)',
+    barVisible: 'Registrado · Visible para amigos cercanos',
+    btnCheckIn: 'Hacer Check-In',
+    btnCheckOut: 'Salir (Ocultar)',
+    modalTitle: 'Mostrar ubicación en el mapa (Check-In manual)',
+    modalDesc: 'Al hacer check-in, tu ubicación actual y el perfil de tu perro se mostrarán en el mapa para conectar con otros dueños cercanos.',
+    modalNote: 'Puedes rechazar y seguir viendo el mapa. No hay check-in automático y puedes ocultarte en cualquier momento.',
+    btnDecline: 'Rechazar',
+    btnApprove: 'Aceptar y hacer Check-In',
+    privateMyLoc: 'Mi ubicación (Oculta)',
+    guideDesc: 'Haz check-in manualmente cada vez que desees mostrar tu ubicación en el mapa.'
+  },
+  zh: {
+    barHidden: '位置隐藏中（未签到）',
+    barVisible: '已签到 · 附近好友可见',
+    btnCheckIn: '散步签到',
+    btnCheckOut: '取消签到',
+    modalTitle: '在地图上显示我的位置（手动签到）',
+    modalDesc: '签到后，您当前的位置和爱犬资料将显示在附近好友地图上，方便与周边宠友交流散步。',
+    modalNote: '您可以拒绝并仅浏览地图。本应用不会自动签到，您可随时取消签到隐藏位置。',
+    btnDecline: '拒绝（仅看地图）',
+    btnApprove: '同意并签到',
+    privateMyLoc: '我的位置（隐藏）',
+    guideDesc: '仅在您手动点击签到后，您的位置才会显示在地图上。'
+  },
+  fr: {
+    barHidden: 'Position masquée (Non enregistré)',
+    barVisible: 'Enregistré · Visible par les voisins',
+    btnCheckIn: 'Check-In balade',
+    btnCheckOut: 'Masquer position',
+    modalTitle: 'Afficher ma position sur la carte (Check-In manuel)',
+    modalDesc: 'Le check-in affiche votre position actuelle et le profil de votre chien sur la carte pour échanger avec les propriétaires à proximité.',
+    modalNote: 'Vous pouvez refuser et consulter la carte librement. Aucun check-in automatique n’est activé.',
+    btnDecline: 'Refuser',
+    btnApprove: 'Accepter et Check-In',
+    privateMyLoc: 'Ma position (Masquée)',
+    guideDesc: 'Enregistrez-vous manuellement chaque fois que vous souhaitez apparaître sur la carte.'
+  }
+};
+
 export const NearbyView: React.FC<NearbyViewProps> = ({ onStartVirtualChat }) => {
   const { t, language } = useTranslation();
   const [nearbyZoom, setNearbyZoom] = useState<'300m' | '500m' | '1km'>('500m');
@@ -68,6 +164,11 @@ export const NearbyView: React.FC<NearbyViewProps> = ({ onStartVirtualChat }) =>
   const [locationLabel, setLocationLabel] = useState<string>('내 현재 위치 탐색 중...');
   const [isLocating, setIsLocating] = useState<boolean>(false);
   const [rawMyPets, setRawMyPets] = useState<DogProfile[]>(() => readStoredMyPets());
+
+  // 수동 지도 체크인 상태 (Apple Guideline 5.1.2(i): 매번 명시적 동의 및 수동 체크인 필요)
+  const [isMapCheckedIn, setIsMapCheckedIn] = useState<boolean>(() => sessionMapCheckedIn);
+  const [showCheckInModal, setShowCheckInModal] = useState<boolean>(() => !sessionMapCheckedIn);
+  const ci = CHECKIN_I18N[language] || CHECKIN_I18N.en;
 
   // Firestore에서 실시간으로 불러온 실제 가입 반려견 목록
   const [firestoreDogs, setFirestoreDogs] = useState<DogProfile[]>([]);
@@ -97,7 +198,8 @@ export const NearbyView: React.FC<NearbyViewProps> = ({ onStartVirtualChat }) =>
         const dogsList: DogProfile[] = [];
         snapshot.forEach((docSnap) => {
           const data = docSnap.data();
-          if (data && data.name) {
+          // 체크인 해제(isMapCheckedIn === false) 상태인 타 사용자의 위치는 지도에 노출하지 않음
+          if (data && data.name && data.isMapCheckedIn !== false) {
             dogsList.push({
               id: docSnap.id,
               name: data.name,
@@ -138,14 +240,15 @@ export const NearbyView: React.FC<NearbyViewProps> = ({ onStartVirtualChat }) =>
     }
   }, []);
 
-  // 3. 내 반려견들의 현재 위치를 Firestore 'dogs'에 실시간 동기화
+  // 3. 사용자가 명시적으로 동의하고 수동 체크인(isMapCheckedIn === true)한 경우에만 Firestore 'dogs'에 현재 위치 공유
   useEffect(() => {
+    if (!isMapCheckedIn) return;
     if (myPets.length > 0 && userCoords.lat && userCoords.lng) {
       myPets.forEach((pet, idx) => {
         if (!pet.id) return;
         const petPos = idx === 0 ? userCoords : computeNearbyOffset(userCoords.lat, userCoords.lng, 18 * idx, 60 * idx);
         try {
-          setDoc(doc(db, 'dogs', pet.id), {
+          setDoc(doc(db, COLLECTIONS.DOGS, pet.id), {
             id: pet.id,
             name: pet.name,
             breed: pet.breed,
@@ -157,6 +260,7 @@ export const NearbyView: React.FC<NearbyViewProps> = ({ onStartVirtualChat }) =>
             greeting: pet.greeting || '',
             lat: petPos.lat,
             lng: petPos.lng,
+            isMapCheckedIn: true,
             updatedAt: serverTimestamp()
           }, { merge: true }).catch(err => {
             console.warn('Failed to update pet coords to Firestore:', err);
@@ -164,29 +268,55 @@ export const NearbyView: React.FC<NearbyViewProps> = ({ onStartVirtualChat }) =>
         } catch (e) { }
       });
     }
-  }, [myPets, userCoords]);
+  }, [isMapCheckedIn, myPets, userCoords]);
 
-  // 4. 지도에 표시할 반려견 목록: 내 반려견들 + 실제 가입된 다른 사용자 반려견들
+  const handleApproveCheckIn = () => {
+    sessionMapCheckedIn = true;
+    setIsMapCheckedIn(true);
+    setShowCheckInModal(false);
+    detectLocationRef.current(true);
+  };
+
+  const handleDeclineOrCheckOut = (checkOutFromDb: boolean = false) => {
+    sessionMapCheckedIn = false;
+    setIsMapCheckedIn(false);
+    setShowCheckInModal(false);
+    if (checkOutFromDb && myPets.length > 0) {
+      myPets.forEach((pet) => {
+        if (!pet.id) return;
+        setDoc(doc(db, COLLECTIONS.DOGS, pet.id), {
+          isMapCheckedIn: false,
+          lat: 0,
+          lng: 0,
+          updatedAt: serverTimestamp()
+        }, { merge: true }).catch(() => { });
+      });
+    }
+  };
+
+  // 4. 지도에 표시할 반려견 목록: 수동 체크인한 내 반려견들 + 실제 가입된 다른 사용자 반려견들
   const displayDogs = useMemo<Array<DogProfile & { isMyPet: boolean; distanceMeters: number }>>(() => {
     const list: Array<DogProfile & { isMyPet: boolean; distanceMeters: number }> = [];
     const maxRadius = nearbyZoom === '300m' ? 300 : nearbyZoom === '500m' ? 500 : 1000;
 
-    // A. 내 반려견들 등록 (내 현재 위치 및 함께 산책하는 위치 - 중복 제거)
+    // A. 내 반려견들 등록 (수동 체크인 완료 시에만 지도 공유 마커로 표시)
     const cleanMyPets = sanitizePetList(myPets, language);
-    cleanMyPets.forEach((pet, idx) => {
-      const pos = idx === 0 ? userCoords : computeNearbyOffset(userCoords.lat, userCoords.lng, 18 * idx, 60 * idx);
-      const alreadyInList = list.some(d => isSameDogName(d.name, pet.name) || (pet.id && d.id === pet.id));
-      if (!alreadyInList) {
-        list.push({
-          ...normalizeDogProfile(pet, language),
-          lat: pos.lat,
-          lng: pos.lng,
-          distance: language === 'ko' ? '내 위치' : 'My Location',
-          distanceMeters: 0,
-          isMyPet: true
-        });
-      }
-    });
+    if (isMapCheckedIn) {
+      cleanMyPets.forEach((pet, idx) => {
+        const pos = idx === 0 ? userCoords : computeNearbyOffset(userCoords.lat, userCoords.lng, 18 * idx, 60 * idx);
+        const alreadyInList = list.some(d => isSameDogName(d.name, pet.name) || (pet.id && d.id === pet.id));
+        if (!alreadyInList) {
+          list.push({
+            ...normalizeDogProfile(pet, language),
+            lat: pos.lat,
+            lng: pos.lng,
+            distance: language === 'ko' ? '내 위치' : 'My Location',
+            distanceMeters: 0,
+            isMyPet: true
+          });
+        }
+      });
+    }
 
     // B. Firestore에 실제 등록된 다른 사용자의 반려견들 (반경 내 필터링 및 중복 제외)
     firestoreDogs.forEach(dog => {
@@ -229,7 +359,7 @@ export const NearbyView: React.FC<NearbyViewProps> = ({ onStartVirtualChat }) =>
     });
 
     return list;
-  }, [myPets, firestoreDogs, userCoords, nearbyZoom, language]);
+  }, [myPets, firestoreDogs, userCoords, nearbyZoom, language, isMapCheckedIn]);
 
   // 다른 가입자 강아지 수 카운트
   const otherUsersDogCount = useMemo(() => {
@@ -449,8 +579,8 @@ export const NearbyView: React.FC<NearbyViewProps> = ({ onStartVirtualChat }) =>
     if (dogMarkersGroupRef.current) {
       dogMarkersGroupRef.current.clearLayers();
 
-      // 반려견이 등록되지 않은 사용자의 경우 지도 중앙 내 현재 위치 표시
-      if (myPets.length === 0 && userCoords.lat && userCoords.lng) {
+      // 미체크인 상태이거나 반려견이 등록되지 않은 경우: 본인에게만 보이는 비공개 현재 위치 점 표시
+      if ((!isMapCheckedIn || myPets.length === 0) && userCoords.lat && userCoords.lng) {
         const myLocationIcon = L.divIcon({
           className: 'user-my-loc-marker',
           html: `
@@ -459,7 +589,7 @@ export const NearbyView: React.FC<NearbyViewProps> = ({ onStartVirtualChat }) =>
                 <div class="my-loc-marker-pulse"></div>
               </div>
               <div class="my-loc-marker-badge">
-                ${language === 'ko' ? '내 위치' : 'My Location'}
+                ${!isMapCheckedIn ? ci.privateMyLoc : (language === 'ko' ? '내 위치' : 'My Location')}
               </div>
             </div>
           `,
@@ -524,7 +654,7 @@ export const NearbyView: React.FC<NearbyViewProps> = ({ onStartVirtualChat }) =>
         marker.addTo(dogMarkersGroupRef.current!);
       });
     }
-  }, [userCoords, nearbyZoom, activeSelectedPin, displayDogs, mapTheme, language, myPets.length]);
+  }, [userCoords, nearbyZoom, activeSelectedPin, displayDogs, mapTheme, language, myPets.length, isMapCheckedIn, ci.privateMyLoc]);
 
   return (
     <div className="page-root">
@@ -560,6 +690,44 @@ export const NearbyView: React.FC<NearbyViewProps> = ({ onStartVirtualChat }) =>
               </button>
             ))}
           </div>
+        </div>
+      </div>
+
+      {/* 수동 지도 체크인 상태 바 (Apple Guideline 5.1.2(i): 매번 명시적 수동 체크인 & 언제든 체크아웃 가능) */}
+      <div className={`nearby-checkin-bar ${isMapCheckedIn ? 'is-active' : ''}`}>
+        <div className="nearby-checkin-status">
+          {isMapCheckedIn ? (
+            <ShieldCheck size={16} color="#FF9E58" />
+          ) : (
+            <EyeOff size={16} color="#64748B" />
+          )}
+          <span>{isMapCheckedIn ? ci.barVisible : ci.barHidden}</span>
+        </div>
+        <div
+          role="switch"
+          tabIndex={0}
+          aria-checked={isMapCheckedIn}
+          aria-label={isMapCheckedIn ? ci.btnCheckOut : ci.btnCheckIn}
+          className={`nearby-checkin-toggle ${isMapCheckedIn ? 'active' : 'inactive'}`}
+          onClick={() => {
+            if (isMapCheckedIn) {
+              handleDeclineOrCheckOut(true);
+            } else {
+              setShowCheckInModal(true);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              if (isMapCheckedIn) {
+                handleDeclineOrCheckOut(true);
+              } else {
+                setShowCheckInModal(true);
+              }
+            }
+          }}
+        >
+          <div className={`nearby-checkin-toggle-knob ${isMapCheckedIn ? 'active' : 'inactive'}`} />
         </div>
       </div>
 
@@ -603,11 +771,39 @@ export const NearbyView: React.FC<NearbyViewProps> = ({ onStartVirtualChat }) =>
           {language === 'ko' ? `지도에서 반려견 핀을 터치해보세요` : `Tap a dog pin on the map`}
         </div>
         <div className="nearby-guide-desc">
-          {language === 'ko'
-            ? '다른 반려견 보호자가 가입하고 산책을 시작하면 지도에 실시간으로 표시됩니다.'
-            : 'When other pet owners join and start walking, they will appear here in real time.'}
+          {ci.guideDesc}
         </div>
       </div>
+
+      {/* 지도 위치 표시 사전 동의 / 거절 모달 (Apple Guideline 5.1.2(i)) */}
+      {showCheckInModal && (
+        <div className="nearby-consent-overlay" onClick={() => handleDeclineOrCheckOut(false)}>
+          <div className="nearby-consent-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="nearby-consent-icon-wrap">
+              <MapPin size={24} color="#FF9E58" />
+            </div>
+            <h3 className="nearby-consent-title">{ci.modalTitle}</h3>
+            <p className="nearby-consent-desc">{ci.modalDesc}</p>
+            <p className="nearby-consent-note">{ci.modalNote}</p>
+            <div className="nearby-consent-actions">
+              <button
+                type="button"
+                className="nearby-consent-btn decline"
+                onClick={() => handleDeclineOrCheckOut(true)}
+              >
+                {ci.btnDecline}
+              </button>
+              <button
+                type="button"
+                className="nearby-consent-btn approve"
+                onClick={handleApproveCheckIn}
+              >
+                {ci.btnApprove}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Owner Note Modal */}
       <OwnerNoteModal

@@ -65,6 +65,24 @@ const AppleIcon = ({ size = 16 }: { size?: number }) => (
   </svg>
 );
 
+const KakaoIcon = ({ size = 17 }: { size?: number }) => (
+  <span
+    style={{
+      display: 'inline-flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      width: size + 5,
+      height: size + 5,
+      borderRadius: '6px',
+      background: '#FEE500',
+    }}
+  >
+    <svg width={size - 3} height={size - 3} viewBox="0 0 24 24" fill="#191919" aria-hidden="true">
+      <path d="M12 3C6.477 3 2 6.463 2 10.735c0 2.775 1.884 5.21 4.715 6.576-.162.587-.588 2.13-.675 2.463-.107.41.15.404.316.294.13-.087 2.07-1.406 2.905-1.976.885.13 1.8.198 2.739.198 5.523 0 10-3.463 10-7.735S17.523 3 12 3z" />
+    </svg>
+  </span>
+);
+
 const Toggle = ({ active, onChange }: { active: boolean; onChange: () => void }) => (
   <div
     className={`settings-toggle ${active ? 'active' : 'inactive'}`}
@@ -293,14 +311,31 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
   }, [currentUser]);
 
   const isGoogleUser = useMemo(() => {
-    return Boolean(currentUser?.providerData?.some((p: any) => p.providerId === 'google.com'));
+    return Boolean(currentUser?.providerData?.some((p: any) => p.providerId === 'google.com')) ||
+      localStorage.getItem('WALWAL_AUTH_PROVIDER') === 'google' ||
+      localStorage.getItem('WALWAL_AUTH_PROVIDER') === 'google.com';
   }, [currentUser]);
 
   const isAppleUser = useMemo(() => {
-    return Boolean(currentUser?.providerData?.some((p: any) => p.providerId === 'apple.com'));
+    return Boolean(currentUser?.providerData?.some((p: any) => p.providerId === 'apple.com')) ||
+      localStorage.getItem('WALWAL_AUTH_PROVIDER') === 'apple' ||
+      localStorage.getItem('WALWAL_AUTH_PROVIDER') === 'apple.com';
   }, [currentUser]);
 
-  const isSocialUser = isGoogleUser || isAppleUser;
+  const isKakaoUser = useMemo(() => {
+    return localStorage.getItem('WALWAL_AUTH_PROVIDER') === 'kakao' || userEmail.endsWith('@kakao.user');
+  }, [userEmail]);
+
+  const userDisplayLabel = useMemo(() => {
+    if (!userEmail) return '';
+    if (userEmail.endsWith('@kakao.user')) {
+      const name = localStorage.getItem('WALWAL_USER_DISPLAY_NAME') || '카카오 사용자';
+      return `${name} (Kakao)`;
+    }
+    return userEmail;
+  }, [userEmail]);
+
+  const isSocialUser = isGoogleUser || isAppleUser || isKakaoUser;
 
   // Delete Account Modal states
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -381,7 +416,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
 
   const handleOpenPasswordModal = () => {
     if (isSocialUser) {
-      const providerLabel = isAppleUser ? 'Apple' : 'Google';
+      const providerLabel = isKakaoUser ? 'Kakao' : isAppleUser ? 'Apple' : 'Google';
       alert(language === 'ko'
         ? `${providerLabel} 소셜 로그인으로 연동된 계정입니다.\n비밀번호 변경은 ${providerLabel} 계정 설정에서 관리됩니다.`
         : `You signed in with ${providerLabel}.\nPassword changes are managed through your ${providerLabel} Account.`);
@@ -449,6 +484,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
       localStorage.removeItem('WALWAL_ADMIN_AUTH');
       localStorage.removeItem('walwal_user_email');
       localStorage.removeItem('WALWAL_USER_EMAIL');
+      localStorage.removeItem('WALWAL_AUTH_PROVIDER');
+      localStorage.removeItem('WALWAL_USER_DISPLAY_NAME');
+      localStorage.removeItem('walwal_user_id');
+      localStorage.removeItem('WALWAL_MY_POST_IDS');
+      localStorage.removeItem('WALWAL_HISTORIC_PET_NAMES');
       localStorage.removeItem('WALWAL_PETS');
       await signOut(auth);
       window.location.reload();
@@ -459,6 +499,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
       localStorage.removeItem('WALWAL_ADMIN_AUTH');
       localStorage.removeItem('walwal_user_email');
       localStorage.removeItem('WALWAL_USER_EMAIL');
+      localStorage.removeItem('WALWAL_AUTH_PROVIDER');
+      localStorage.removeItem('WALWAL_USER_DISPLAY_NAME');
+      localStorage.removeItem('walwal_user_id');
+      localStorage.removeItem('WALWAL_MY_POST_IDS');
+      localStorage.removeItem('WALWAL_HISTORIC_PET_NAMES');
       localStorage.removeItem('WALWAL_PETS');
       window.location.reload();
     }
@@ -543,14 +588,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
         <div className="settings-section settings-account-section">
           <h3 className="settings-section-title">{t.settings?.account || "계정 관리"}</h3>
           <div className="settings-account-card">
-            {/* 이메일 주소 및 구글/이메일 아이콘 */}
+            {/* 이메일 주소 및 카카오/구글/애플/이메일 아이콘 */}
             <div className="settings-account-header">
               <span className="settings-account-email">
-                {userEmail || (language === 'ko' ? '게스트 모드 (로그인 안 됨)' : 'Guest Mode (Not Signed In)')}
+                {userDisplayLabel || (language === 'ko' ? '게스트 모드 (로그인 안 됨)' : 'Guest Mode (Not Signed In)')}
               </span>
               {userEmail && (
-                <span className="settings-account-provider-badge" title={isAppleUser ? 'Apple 계정' : isGoogleUser ? 'Google 계정' : '이메일 계정'}>
-                  {isAppleUser ? (
+                <span className="settings-account-provider-badge" title={isKakaoUser ? 'Kakao 계정' : isAppleUser ? 'Apple 계정' : isGoogleUser ? 'Google 계정' : '이메일 계정'}>
+                  {isKakaoUser ? (
+                    <KakaoIcon size={17} />
+                  ) : isAppleUser ? (
                     <AppleIcon size={17} />
                   ) : isGoogleUser ? (
                     <GoogleIcon size={18} />

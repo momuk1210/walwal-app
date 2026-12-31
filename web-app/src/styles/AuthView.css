@@ -332,6 +332,17 @@
   border-color: #1A1A1A;
 }
 
+.auth-social-btn.kakao {
+  background: #FEE500;
+  border-color: #FEE500;
+  color: #191919;
+}
+
+.auth-social-btn.kakao:hover:not(:disabled) {
+  background: #F5DC00;
+  border-color: #F5DC00;
+}
+
 .auth-social-btn:disabled {
   opacity: 0.65;
   cursor: not-allowed;

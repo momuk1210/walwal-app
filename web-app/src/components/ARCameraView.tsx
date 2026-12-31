@@ -6,6 +6,7 @@ import { useTranslation } from '../i18n/LanguageContext';
 import { OwnerNoteModal } from './OwnerNoteModal';
 import { generateDogThought, LANG_CONFIG } from '../services/aiTranslator';
 import { ollamaService } from '../services/ollamaService';
+import { isLocalDev } from '../firebase';
 import { blobCache } from '../utils/mediaStore';
 import '../styles/ARCameraView.css';
 import confetti from 'canvas-confetti';
@@ -507,7 +508,7 @@ export const ARCameraView: React.FC<ARCameraViewProps> = ({
   const captureCurrentFrameBase64 = useCallback((): string | undefined => {
     try {
       const video = videoRef.current;
-      if (video && video.videoWidth > 0 && video.videoHeight > 0) {
+      if (video && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
         const canvas = document.createElement('canvas');
         canvas.width = 480;
         canvas.height = Math.round((video.videoHeight / video.videoWidth) * 480) || 360;
@@ -534,8 +535,9 @@ export const ARCameraView: React.FC<ARCameraViewProps> = ({
     return undefined;
   }, [isCameraLive]);
 
-  // 로컬 Ollama AI 서버 연결 상태 주기적 확인 (6초 간격)
+  // 로컬 개발 환경(localhost)일 때만 로컬 Ollama AI 서버 연결 상태 주기적 확인
   useEffect(() => {
+    if (!isLocalDev) return;
     let isMounted = true;
     ollamaService.checkStatus().then(st => {
       if (isMounted) setOllamaConnected(st.isConnected);

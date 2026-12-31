@@ -731,20 +731,22 @@ export const SnapsView: React.FC<SnapsViewProps> = ({ snapsDraft: propSnapsDraft
     return ids;
   };
 
-  // 게시물이 현재 사용자의 게시물인지 검증하는 오너십 판정 함수 (반려견 이름 변경/다견 가정 완벽 지원)
+  // 게시물이 현재 사용자의 게시물인지 검증하는 오너십 판정 함수 (계정 전환 시 로컬 캐시 오염 완벽 차단)
   const checkIsMyPost = React.useCallback((post: any): boolean => {
     if (!post) return false;
     const currentUserId = auth.currentUser?.uid || localStorage.getItem('walwal_user_id') || '';
     const currentUserEmail = (auth.currentUser?.email || localStorage.getItem('WALWAL_USER_EMAIL') || localStorage.getItem('walwal_user_email') || '').toLowerCase().trim();
 
-    // 1. 내 브라우저에서 직접 작성하여 등록된 글 ID인 경우
-    const myIds = getMyPostIds();
-    if (post.id && myIds.has(String(post.id))) return true;
-
-    // 2. 작성자 계정(email/uid)과 현재 로그인 계정 일치 검증
     const postEmail = (post.userEmail || post.ownerEmail || post.authorEmail || '').toLowerCase().trim();
+    const postUid = post.userId || post.ownerId || post.authorId || '';
+
+    // 1. 타인의 소유자 정보(이메일/UID)가 명시되어 현재 로그인 계정과 다르면 무조건 타인의 글
+    // (이전 계정으로 같은 브라우저에서 올렸던 로컬 MY_POST_IDS가 남아있어도 절대 내 글로 판정하지 않음)
+    if (postEmail && currentUserEmail && postEmail !== currentUserEmail) return false;
+    if (postUid && currentUserId && postUid !== 'guest_user' && currentUserId !== 'guest_user' && postUid !== currentUserId) return false;
+
+    // 2. 작성자 이메일이 현재 로그인 이메일과 일치하는 경우
     if (postEmail && currentUserEmail && postEmail === currentUserEmail) {
-      // 내 이메일로 작성된 글이더라도 현재 등록된 내 반려견 또는 과거 이름과 매칭되는지 확인
       if (petOptions && petOptions.length > 0) {
         const matchesPet = petOptions.some((p: any) =>
           (post.petId && p.id === post.petId) ||
@@ -762,7 +764,7 @@ export const SnapsView: React.FC<SnapsViewProps> = ({ snapsDraft: propSnapsDraft
       return true;
     }
 
-    const postUid = post.userId || post.ownerId || post.authorId || '';
+    // 3. 작성자 UID가 현재 로그인 UID와 일치하는 경우
     if (postUid && currentUserId && postUid === currentUserId && currentUserId !== 'guest_user') {
       if (petOptions && petOptions.length > 0) {
         const matchesPet = petOptions.some((p: any) =>
@@ -780,25 +782,25 @@ export const SnapsView: React.FC<SnapsViewProps> = ({ snapsDraft: propSnapsDraft
       return true;
     }
 
-    // 3. 타인의 소유자 정보가 명시되어 있다면 타인의 글임
-    if (postEmail && currentUserEmail && postEmail !== currentUserEmail) return false;
-    if (postUid && currentUserId && postUid !== currentUserId && postUid !== 'guest_user' && currentUserId !== 'guest_user') return false;
-
-    // 4. 반려견 매칭 (반려견 ID 일치 혹은 현재 등록된 내 반려견 이름 중 하나와 일치)
+    // 4. 이메일/UID가 비어있는 레거시 글인 경우: 현재 로그인 계정에 실제로 등록된 내 반려견과 일치할 때만 인정
     if (petOptions && petOptions.length > 0) {
-      const matchesPet = petOptions.some((p: any) =>
-        (post.petId && p.id === post.petId) ||
-        (post.dogId && p.id === post.dogId) ||
-        isSameDogName(p.name, post.name)
-      );
-      if (matchesPet) return true;
+      const matchesMyPet = petOptions.some((p: any) => {
+        const petOwner = (p.ownerEmail || '').toLowerCase().trim();
+        if (petOwner && currentUserEmail && petOwner !== currentUserEmail) return false;
+        return (
+          (post.petId && p.id === post.petId) ||
+          (post.dogId && p.id === post.dogId) ||
+          isSameDogName(p.name, post.name)
+        );
+      });
+      return matchesMyPet;
     }
 
-    // 5. 사용자가 이름을 바꾸기 전 과거 이름 목록(WALWAL_HISTORIC_PET_NAMES)과 매칭
-    try {
-      const historicNames = JSON.parse(localStorage.getItem('WALWAL_HISTORIC_PET_NAMES') || '[]');
-      if (historicNames.some((hn: string) => isSameDogName(hn, post.name))) return true;
-    } catch (e) { }
+    // 5. 반려견이 0마리이고 작성자 이메일/UID도 없는 순수 로컬 글일 때만 MY_POST_IDS 보조 확인
+    if (!postEmail && (!postUid || postUid === 'guest_user')) {
+      const myIds = getMyPostIds();
+      if (post.id && myIds.has(String(post.id))) return true;
+    }
 
     return false;
   }, [petOptions]);
@@ -2240,7 +2242,7 @@ export const SnapsView: React.FC<SnapsViewProps> = ({ snapsDraft: propSnapsDraft
       }
 
       const currentUserId = auth.currentUser?.uid || localStorage.getItem('walwal_user_id') || 'guest_user';
-      const currentUserEmail = auth.currentUser?.email || '';
+      const currentUserEmail = (auth.currentUser?.email || localStorage.getItem('WALWAL_USER_EMAIL') || localStorage.getItem('walwal_user_email') || '').toLowerCase().trim();
 
       const immediatePlayableMedia = isPostVideo
         ? (feedDraft.image || (videoBlob ? URL.createObjectURL(videoBlob) : compressedPoster))

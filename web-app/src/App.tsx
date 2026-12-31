@@ -18,24 +18,58 @@ import { DirectMessagesInboxModal } from './components/DirectMessagesInboxModal'
 import { OwnerNoteModal } from './components/OwnerNoteModal';
 // VirtualChatModal replaced by AR Camera 2-Dog Interaction Mode
 import { DogProfile, MOCK_DOGS, getMockDogs, sanitizePetList } from './data/mockDogs';
-import { auth } from './firebase';
+import { auth, isNativeApp } from './firebase';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { Bell } from 'lucide-react';
 import { PWAInstallBanner } from './components/PWAInstallBanner';
 import { GlobalWalkFloatingBar } from './components/GlobalWalkFloatingBar';
 import { AppPermissionModal } from './components/AppPermissionModal';
+import walwalWalking from './assets/walwal-walking.gif';
 
 export type AppViewTab = NavTab | 'studio' | 'admin';
 
 function WalWalMain() {
-  // Apple Guideline 5.1.1(v) & 2.1(a):
-  // 로그인 없이 즉시 핵심 기능(AR 카메라, 동네친구, 스냅스, 산책 트래킹 등)을 이용할 수 있도록
-  // 로딩 블로킹 및 강제 로그인 화면 없이 바로 메인('main')으로 진입
-  const [appState, setAppState] = useState<'auth' | 'paywall' | 'main'>('main');
+  const [appState, setAppState] = useState<'splash' | 'auth' | 'paywall' | 'main'>('splash');
   const [user, setUser] = useState<User | null>(null);
 
   useEffect(() => {
+    let resolvedUser: User | null = auth.currentUser;
+    let authChecked = false;
+    const isKakaoRedirectReturn =
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('state') === 'walwal_kakao';
+    let minSplashElapsed = isKakaoRedirectReturn;
+
+    const hasSavedLoginSession = () => {
+      const savedLoggedIn = localStorage.getItem('walwal_logged_in') === 'true';
+      const savedEmail = (localStorage.getItem('WALWAL_USER_EMAIL') || localStorage.getItem('walwal_user_email') || '').trim();
+      return savedLoggedIn && savedEmail.length > 0;
+    };
+
+    const tryFinishSplash = () => {
+      if (!minSplashElapsed || !authChecked) return;
+      if (resolvedUser || hasSavedLoginSession()) {
+        setAppState('main');
+      } else {
+        setAppState('auth');
+      }
+    };
+
+    const splashTimer = setTimeout(() => {
+      minSplashElapsed = true;
+      tryFinishSplash();
+    }, 1400);
+
+    // 오프라인/지연 환경에서도 무한 대기하지 않도록 최대 2.2초 안전 폴백
+    const authFallbackTimer = setTimeout(() => {
+      if (!authChecked) {
+        authChecked = true;
+        tryFinishSplash();
+      }
+    }, 2200);
+
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      resolvedUser = currentUser;
       setUser(currentUser);
       if (currentUser) {
         localStorage.setItem('walwal_logged_in', 'true');
@@ -44,9 +78,21 @@ function WalWalMain() {
           localStorage.setItem('WALWAL_USER_EMAIL', currentUser.email);
           localStorage.setItem('walwal_user_email', currentUser.email);
         }
+        if (minSplashElapsed) {
+          setAppState('main');
+        }
+      } else if (!hasSavedLoginSession() && minSplashElapsed) {
+        setAppState('auth');
       }
+      authChecked = true;
+      tryFinishSplash();
     });
-    return () => unsubscribe();
+
+    return () => {
+      clearTimeout(splashTimer);
+      clearTimeout(authFallbackTimer);
+      unsubscribe();
+    };
   }, []);
 
   useEffect(() => {
@@ -210,14 +256,32 @@ function WalWalMain() {
     );
   }
 
+  if (appState === 'splash') {
+    return (
+      <div className="app-loading-screen">
+        <div className="app-splash-content">
+          <img
+            src={walwalWalking}
+            alt="WalWal Splash"
+            className="app-splash-mascot"
+          />
+          <p className="app-splash-subtitle">
+            {t.auth?.welcomeTitle || 'AI 실시간 번역기 왈왈'}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   if (appState === 'auth') {
     return (
       <AuthView
         onLoginSuccess={() => {
+          localStorage.setItem('walwal_logged_in', 'true');
           localStorage.setItem('walwal_app_state', 'main');
           setAppState('main');
         }}
-        onClose={() => setAppState('main')}
+        onClose={isNativeApp ? () => setAppState('main') : undefined}
       />
     );
   }

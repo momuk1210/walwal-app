@@ -27,8 +27,8 @@ const createSafeAuth = (firebaseApp: ReturnType<typeof initializeApp>): Auth => 
   return getAuth(firebaseApp);
 };
 
-// Real Firebase config for walwal-app (Used for Auth domain & Hosting)
-const authConfig = {
+// Unified Firebase config for walwal-app (Auth, Cloud Firestore, Storage & Hosting)
+const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "AIzaSyCCEqipAxHJ4iaqGuBucLKonQEA1KnFuLI",
   authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || "walwal-app.firebaseapp.com",
   projectId: "walwal-app",
@@ -38,27 +38,18 @@ const authConfig = {
   measurementId: "G-LF1YSFWX2G"
 };
 
-// Database & Storage config (Active Cloud Firestore database on walwal-59c61)
-const dbConfig = {
-  apiKey: "AIzaSyCEb71Y1DS2C8m0WpWif-LRxAIME-Z1VhU",
-  authDomain: "walwal-59c61.firebaseapp.com",
-  projectId: "walwal-59c61",
-  storageBucket: "walwal-59c61.firebasestorage.app",
-  messagingSenderId: "49008197937",
-  appId: "1:49008197937:web:8de3f2b80456fc55e9754f"
-};
-
-// Initialize default app for Auth
-const app = getApps().length > 0 ? getApps()[0] : initializeApp(authConfig);
+// Primary app instance for user authentication (Email / Google / Apple)
+const app = getApps().find(a => a.name === '[DEFAULT]') || initializeApp(firebaseConfig);
 export const auth = createSafeAuth(app);
 
-// Initialize database app for Cloud Firestore & Storage
-const dbApp = getApps().find(a => a.name === 'dbApp') || initializeApp(dbConfig, 'dbApp');
+// Dedicated session instance on the same walwal-app project for Firestore & Storage
+// (Ensures Kakao OAuth users and account-deletion cleanup always satisfy request.auth != null without polluting auth.currentUser)
+const dbApp = getApps().find(a => a.name === 'walwalDb') || initializeApp(firebaseConfig, 'walwalDb');
 export const dbAuth = createSafeAuth(dbApp);
 export const db = getFirestore(dbApp);
 export const storage = getStorage(dbApp);
 
-// Ensure dbApp has an authenticated session on walwal-59c61 so Firestore rules (request.auth != null) pass
+// Ensure Firestore session on walwal-app has an authenticated token so security rules (request.auth != null) pass
 let dbAuthPromise: Promise<void> | null = null;
 export const ensureDbAuth = (): Promise<void> => {
   if (dbAuth.currentUser) return Promise.resolve();

@@ -60,10 +60,48 @@ textarea {
 
 .app-loading-screen {
   flex: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 100dvh;
   display: flex;
+  flex-direction: column;
   justify-content: center;
   align-items: center;
-  background: #FF9E58;
+  background: #FF9E00;
+}
+
+.app-splash-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  animation: splashFadeIn 0.35s ease-out;
+}
+
+.app-splash-mascot {
+  width: 220px;
+  height: auto;
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.14));
+}
+
+.app-splash-subtitle {
+  color: #FFFFFF;
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+
+@keyframes splashFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .app-loading-title {
@@ -466,9 +504,18 @@ textarea {
   color: #121212
 }
 
+img[class*="avatar"] {
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  object-position: center;
+  flex-shrink: 0;
+}
+
 .avatar-md {
   width: 48px;
   height: 48px;
+  aspect-ratio: 1 / 1;
+  flex-shrink: 0;
   border-radius: 50%;
   object-fit: cover;
   border: 2px solid #FFF8E7;
@@ -477,6 +524,8 @@ textarea {
 .avatar-sm {
   width: 40px !important;
   height: 40px !important;
+  aspect-ratio: 1 / 1;
+  flex-shrink: 0;
   border-radius: 50%;
   object-fit: cover;
   border: 1px solid #FFF;
@@ -701,7 +750,22 @@ textarea {
 
 .form-input::placeholder {
   font-weight: 400;
-  color: #222;
+  color: #888;
+}
+
+.form-input.is-placeholder {
+  color: #888;
+  font-weight: 400;
+}
+
+.form-input option {
+  color: #333;
+  font-weight: 600;
+}
+
+.form-input option[disabled] {
+  color: #888;
+  font-weight: 400;
 }
 
 .form-input:focus {

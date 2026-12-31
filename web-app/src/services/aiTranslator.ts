@@ -1,6 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import { ollamaService } from './ollamaService';
 import { getSpontaneousScenario, DogBehaviorState } from '../data/arScenarios';
+import { isLocalDev } from '../firebase';
 
 const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
 
@@ -159,6 +160,7 @@ export const LANG_CONFIG: Record<string, {
 
 let quotaExhaustedUntil: number = 0;
 let lastSpontaneousThought: string = '';
+const modelCooldownUntil: Record<string, number> = {};
 
 /**
  * 카메라 화면을 분석하여 실제 강아지 유무 및 자세/행동에 기반한 속마음을 반환합니다.
@@ -191,16 +193,18 @@ export async function generateDogThought(
     };
   }
 
-  // 2. 로컬 Ollama AI 서버 (LLaVA 멀티모달) 우선 시도
-  try {
-    const ollamaStatus = await ollamaService.checkStatus();
-    if (ollamaStatus.isConnected) {
-      const activeModel = ollamaStatus.models.find(m => m.includes('llava')) || ollamaStatus.models[0] || 'llava';
-      const result = await ollamaService.generateDogThought(frameImageBase64, activeModel, language);
-      if (result) return result;
+  // 2. 로컬 개발 환경(localhost)일 때만 로컬 Ollama AI 서버(LLaVA) 시도 (모바일/실서버 불필요 지연 차단)
+  if (isLocalDev) {
+    try {
+      const ollamaStatus = await ollamaService.checkStatus();
+      if (ollamaStatus.isConnected) {
+        const activeModel = ollamaStatus.models.find(m => m.includes('llava')) || ollamaStatus.models[0] || 'llava';
+        const result = await ollamaService.generateDogThought(frameImageBase64, activeModel, language);
+        if (result) return result;
+      }
+    } catch (err) {
+      console.warn("Local Ollama check failed, trying Gemini:", err);
     }
-  } catch (err) {
-    console.warn("Local Ollama check failed, trying Gemini / fallback:", err);
   }
 
   // 3. Google Gemini API 멀티모달 비전 분석
@@ -210,19 +214,21 @@ export async function generateDogThought(
 
       const prompt = `
 You are an AI dog behavior analyst and thought translator.
-Examine this camera image:
+Examine this camera image carefully:
 
 [TASK 1: Dog Presence Check]
-- Check whether a pet dog, puppy, or canine is visibly present in the frame (including face, head, furry body, paws, tail, side/rear angles, or lying down).
-- If there is NO dog in the frame (e.g. empty room, blank wall, bare floor, furniture, objects, hands, human only with no pet dog):
-  You MUST return:
+- Check whether ANY dog, puppy, or canine is visible anywhere in the frame — including close-up face/snout, furry head/body, paws, tail, dark or blurry indoor fur, side/back/top view, sleeping/curled up dog, or a dog held by a person.
+- Even if only part of the dog is in frame or lighting is dim/indoor, if a dog is present, treat it as DETECTED (true).
+- ONLY if there is clearly NO dog at all (e.g. empty room, blank wall, bare floor, ceiling, desk, objects, or human alone with zero dog):
+  Return:
   {"isDogDetected": false, "tag": "${cfg.noDogTag}", "thought": "${cfg.noDogThought}"}
-- If a dog is visibly present:
+- If a dog is present:
   Proceed to TASK 2.
 
-[TASK 2: Dog Thought Translation (ONLY IF A DOG IS DETECTED)]
-- Create a witty, natural 1-sentence inner monologue in ${cfg.promptGuide} reflecting the dog's posture, action, or expression.
-- Length: under 15 characters (Korean/Japanese) or under 10 words (English/Spanish).
+[TASK 2: Dog Thought Translation (WHEN A DOG IS DETECTED)]
+- Current motion/sound state hint: "${behaviorState}".
+- Create a witty, natural 1-sentence inner monologue in ${cfg.promptGuide} matching the dog's visible posture, gaze, or mood.
+- Length: under 18 characters (Korean/Japanese/Chinese) or under 10 words (English/Spanish/French).
 - Emotion tag in target language (${cfg.tagExamples}).
 - Return:
   {"isDogDetected": true, "tag": "EmotionTag", "thought": "DogThought"}
@@ -232,13 +238,17 @@ Output ONLY valid JSON without markdown:
 `;
 
       let response: any = null;
+      // 실제 정상 응답 속도 검증 완료 모델 우선 배치 (429/503 발생 모델은 60초 쿨다운으로 즉시 스킵)
       const candidateModels = [
-        'gemini-flash-lite-latest',
-        'gemini-3.5-flash-lite',
         'gemini-3.1-flash-lite',
-        'gemini-3.7-flash'
+        'gemini-3.5-flash-lite',
+        'gemini-flash-lite-latest'
       ];
+      const now = Date.now();
       for (const model of candidateModels) {
+        if (modelCooldownUntil[model] && now < modelCooldownUntil[model]) {
+          continue;
+        }
         try {
           const apiCall = ai.models.generateContent({
             model,
@@ -252,19 +262,23 @@ Output ONLY valid JSON without markdown:
               prompt
             ],
             config: {
-              temperature: 0.3,
+              temperature: 0.4,
             }
           });
 
-          // 응답 지연 방어: 4초 초과 시 다음 빠른 모델로 폴백
+          // 모바일 LTE/5G 네트워크 지연 고려: 7초 타임아웃
           const timeoutPromise = new Promise((_, reject) =>
-            setTimeout(() => reject(new Error(`Timeout for ${model}`)), 4000)
+            setTimeout(() => reject(new Error(`Timeout for ${model}`)), 7000)
           );
 
           response = await Promise.race([apiCall, timeoutPromise]);
           if (response) break;
         } catch (err: any) {
-          console.warn(`Gemini Vision model ${model} failed, trying fallback:`, err?.message || err);
+          const msg = String(err?.message || err);
+          if (msg.includes('429') || msg.includes('503') || msg.includes('UNAVAILABLE') || msg.includes('quota')) {
+            modelCooldownUntil[model] = Date.now() + 60000;
+          }
+          console.warn(`Gemini Vision model ${model} failed, trying fallback:`, msg);
           continue;
         }
       }

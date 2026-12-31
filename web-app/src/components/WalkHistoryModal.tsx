@@ -400,55 +400,6 @@ export const WalkHistoryModal: React.FC<WalkHistoryModalProps> = ({
 
   const [activeTab, setActiveTab] = useState<'distance' | 'time'>(initialTab);
 
-  // 초기 산책 기록 생성기 (기존 프로필 데이터와 자연스럽게 연동)
-  const generateInitialRecords = useCallback((d: DogProfile): WalkRecord[] => {
-    const today = new Date();
-    const todayDistance = d.todayWalkDistance !== undefined ? d.todayWalkDistance : 1.8;
-    const todayMinutes = d.todayWalkMinutes !== undefined ? d.todayWalkMinutes : 45;
-
-    const baseRecords: WalkRecord[] = [
-      {
-        id: `walk-${Date.now()}-${d.id || d.name}`,
-        date: today.toISOString().split('T')[0],
-        distanceKm: todayDistance,
-        durationMinutes: todayMinutes,
-        caloriesKcal: Math.round(todayDistance * 52),
-        locationName: language === 'ko' ? '동네 공원 산책로' : language === 'ja' ? '近所の公園散歩コース' : 'Neighborhood Park Walk',
-        timeOfDay: 'evening'
-      }
-    ];
-
-    const pastMemosKo = [
-      '단골 산책로 & 친구 인사',
-      '주말 잔디마당 달리기',
-      '저녁 가벼운 산책',
-      '동네 골목 탐험',
-      '가을 솔솔 바람 산책',
-      '반려견 놀이터 방문',
-      '하천변 힐링 코스'
-    ];
-    const pastDistances = [2.4, 3.2, 1.5, 2.1, 2.8, 3.0, 1.9, 2.5, 1.7, 2.2, 3.1, 2.0, 2.6];
-    const pastMinutes = [50, 65, 30, 40, 55, 60, 40, 50, 35, 45, 60, 40, 55];
-
-    for (let i = 1; i <= pastDistances.length; i++) {
-      const dObj = new Date();
-      dObj.setDate(today.getDate() - i);
-      const dist = pastDistances[i - 1];
-      const mins = pastMinutes[i - 1];
-      baseRecords.push({
-        id: `walk-${i + 1}-${d.name}`,
-        date: dObj.toISOString().split('T')[0],
-        distanceKm: dist,
-        durationMinutes: mins,
-        caloriesKcal: Math.round(dist * 50),
-        locationName: pastMemosKo[(i - 1) % pastMemosKo.length],
-        timeOfDay: i % 4 === 0 ? 'morning' : i % 4 === 1 ? 'afternoon' : i % 4 === 2 ? 'evening' : 'night'
-      });
-    }
-
-    return baseRecords;
-  }, [language]);
-
   const loadDogRecords = useCallback((d: DogProfile): WalkRecord[] => {
     const keys = [`WALWAL_WALK_LOGS_${d.id}`, `WALWAL_WALK_LOGS_${d.name}`].filter(Boolean);
     for (const k of keys) {
@@ -456,14 +407,16 @@ export const WalkHistoryModal: React.FC<WalkHistoryModalProps> = ({
         const saved = localStorage.getItem(k);
         if (saved) {
           const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+          if (Array.isArray(parsed)) {
+            // 과거 자동 생성되던 가짜 목업 산책 기록('walk-2-...' 등) 필터링
+            const realOnly = parsed.filter((r: any) => !/^walk-([2-9]|1\d)-/.test(String(r?.id || '')));
+            return realOnly;
+          }
         }
       } catch (e) { }
     }
-    const initial = generateInitialRecords(d);
-    localStorage.setItem(`WALWAL_WALK_LOGS_${d.id || d.name}`, JSON.stringify(initial));
-    return initial;
-  }, [generateInitialRecords]);
+    return [];
+  }, []);
 
   const [records, setRecords] = useState<WalkRecord[]>(() => loadDogRecords(currentDog));
 
@@ -506,7 +459,7 @@ export const WalkHistoryModal: React.FC<WalkHistoryModalProps> = ({
   const totalMinutes = records.reduce((acc, r) => acc + (Number(r.durationMinutes) || 0), 0);
   const totalCalories = records.reduce((acc, r) => acc + (Number(r.caloriesKcal) || 0), 0);
   const totalWalks = records.length;
-  const todayRecord = records.find(r => r.date === new Date().toISOString().split('T')[0]) || records[0];
+  const todayRecord = records.find(r => r.date === new Date().toISOString().split('T')[0]);
 
   const saveDogRecords = (d: DogProfile, recs: WalkRecord[]) => {
     const json = JSON.stringify(recs);
@@ -602,14 +555,14 @@ export const WalkHistoryModal: React.FC<WalkHistoryModalProps> = ({
 
   // 거리 관련 통계 (거리 중심)
   const todayDistanceRate = Math.min(100, Math.round(((todayRecord?.distanceKm || 0) / (dailyDistanceGoal || 2.0)) * 100));
-  const maxDistanceRecord = Math.max(...records.map(r => r.distanceKm || 0));
+  const maxDistanceRecord = records.length > 0 ? Math.max(...records.map(r => r.distanceKm || 0)) : 0;
 
   // 시간 관련 통계 (시간 중심)
   const todayTimeRate = Math.min(100, Math.round(((todayRecord?.durationMinutes || 0) / (dailyTimeGoal || 50)) * 100));
-  const avgPace = totalMinutes > 0 ? (totalDistance / (totalMinutes / 60)).toFixed(1) : '2.4';
+  const avgPace = totalMinutes > 0 ? (totalDistance / (totalMinutes / 60)).toFixed(1) : '0.0';
   const eveningWalkCount = records.filter(r => r.timeOfDay === 'evening').length;
-  const eveningRatio = Math.round((eveningWalkCount / (records.length || 1)) * 100);
-  const morningRatio = 100 - eveningRatio;
+  const eveningRatio = records.length > 0 ? Math.round((eveningWalkCount / records.length) * 100) : 0;
+  const morningRatio = records.length > 0 ? 100 - eveningRatio : 0;
 
   const handleAddWalk = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1146,7 +1099,7 @@ export const WalkHistoryModal: React.FC<WalkHistoryModalProps> = ({
 
                 <p className="walk-insight-footer">
                   <strong>{i18n.todayBurnedLabel}:</strong>{' '}
-                  {i18n.todayBurnedDesc(todayRecord?.caloriesKcal || 95)}
+                  {i18n.todayBurnedDesc(todayRecord?.caloriesKcal ?? 0)}
                 </p>
               </div>
             </>
@@ -1225,6 +1178,15 @@ export const WalkHistoryModal: React.FC<WalkHistoryModalProps> = ({
 
           {/* Walk Records List (Differentiated Content per Tab) */}
           <div className="walk-records-list">
+            {records.length === 0 && (
+              <div style={{ textAlign: 'center', padding: '28px 16px', color: '#888', fontSize: '0.82rem' }}>
+                {language === 'ko'
+                  ? '아직 산책 기록이 없습니다. 첫 산책을 시작해 보세요!'
+                  : language === 'ja'
+                    ? 'まだ散歩の記録がありません。最初の散歩を始めましょう！'
+                    : 'No walk records yet. Start your first walk!'}
+              </div>
+            )}
             {records.map(record => {
               const formatted = formatDisplayDate(record.date);
               return (

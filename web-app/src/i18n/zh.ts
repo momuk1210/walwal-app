@@ -224,6 +224,7 @@ export const zhTranslation: TranslationSchema = {
     welcomeSub: "通过声音与肢体动作，真正读懂爱犬的内心世界",
     continueApple: "使用 Apple 账号登录",
     continueGoogle: "使用 Google 账号登录",
+    continueKakao: "使用 Kakao 账号登录",
     continueGuest: "游客模式快速体验",
     tabLogin: "账号登录",
     tabSignUp: "新用户注册",

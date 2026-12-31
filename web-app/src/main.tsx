@@ -129,15 +129,39 @@ if (!isNativeApp) {
     });
     navigator.serviceWorker.getRegistration().then(reg => {
       if (reg) reg.update();
-    }).catch(() => {});
+    }).catch(() => { });
   }
 }
 
-// 앱 시작 블로킹 없이 즉시 렌더링하고 백그라운드에서 Firestore 익명 세션 확보
-ensureDbAuth().catch(() => {});
+// Kakao OAuth 팝업 콜백 감지: 팝업 창으로 돌아온 경우 부모 창(PWA/웹)에 인가 코드를 전달하고 즉시 닫음
+const isKakaoPopupCallback = (() => {
+  try {
+    if (typeof window !== 'undefined' && window.opener && !window.opener.closed) {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('state') === 'walwal_kakao' && (params.has('code') || params.has('error'))) {
+        window.opener.postMessage(
+          {
+            type: 'WALWAL_KAKAO_OAUTH',
+            code: params.get('code'),
+            error: params.get('error_description') || params.get('error'),
+          },
+          window.location.origin
+        );
+        window.close();
+        return true;
+      }
+    }
+  } catch (e) { }
+  return false;
+})();
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-)
+if (!isKakaoPopupCallback) {
+  // 앱 시작 블로킹 없이 즉시 렌더링하고 백그라운드에서 Firestore 익명 세션 확보
+  ensureDbAuth().catch(() => { });
+
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  );
+}

@@ -37,8 +37,8 @@ export const saveDogProfile = async (profile: DogProfile, userId?: string): Prom
     personality: profile.personality || [],
     greeting: profile.greeting || '',
     adoptionDate: profile.adoptionDate || '',
-    lat: profile.lat ?? 37.4200,
-    lng: profile.lng ?? 127.1267,
+    lat: typeof profile.lat === 'number' ? profile.lat : 0,
+    lng: typeof profile.lng === 'number' ? profile.lng : 0,
     walkDistance: profile.walkDistance || 0,
     walkMinutes: profile.walkMinutes || 0,
     updatedAt: serverTimestamp()

@@ -41,9 +41,22 @@ export const AuthView: React.FC<AuthViewProps> = ({ onLoginSuccess, onClose }) =
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const finalizeLogin = useCallback(async (targetEmail: string, meta?: { provider?: string; ownerName?: string; uid?: string }) => {
+    const prevEmail = (localStorage.getItem('WALWAL_USER_EMAIL') || localStorage.getItem('walwal_user_email') || '').toLowerCase().trim();
+    const nextEmail = targetEmail.toLowerCase().trim();
+    if (prevEmail && prevEmail !== nextEmail) {
+      // 다른 계정으로 전환 시 이전 계정의 로컬 게시물 ID 및 과거 반려견 이름 캐시 초기화
+      localStorage.removeItem('WALWAL_MY_POST_IDS');
+      localStorage.removeItem('WALWAL_HISTORIC_PET_NAMES');
+      localStorage.removeItem('walwal_user_id');
+    }
+
     localStorage.setItem('walwal_logged_in', 'true');
     localStorage.setItem('walwal_user_email', targetEmail);
     localStorage.setItem('WALWAL_USER_EMAIL', targetEmail);
+    localStorage.setItem('WALWAL_AUTH_PROVIDER', meta?.provider || 'password');
+    if (meta?.ownerName) {
+      localStorage.setItem('WALWAL_USER_DISPLAY_NAME', meta.ownerName);
+    }
     if (meta?.uid) {
       localStorage.setItem('walwal_user_id', meta.uid);
     }
@@ -194,7 +207,7 @@ export const AuthView: React.FC<AuthViewProps> = ({ onLoginSuccess, onClose }) =
 
         // Standard error formatting
         if (authErr.code === 'auth/operation-not-allowed') {
-          setErrorMsg('Firebase 콘솔(walwal-59c61)에서 이메일/비밀번호 로그인이 활성화되지 않았습니다. Google 로그인을 이용해 주시거나 Firebase 콘솔에서 활성화해 주세요.');
+          setErrorMsg('Firebase 콘솔(walwal-app)에서 이메일/비밀번호 로그인이 활성화되지 않았습니다. 소셜 로그인을 이용해 주시거나 Firebase 콘솔에서 활성화해 주세요.');
         } else if (authErr.code === 'auth/invalid-email') {
           setErrorMsg(t.auth.invalidEmail || '올바른 이메일 형식이 아닙니다.');
         } else if (
@@ -343,6 +356,162 @@ export const AuthView: React.FC<AuthViewProps> = ({ onLoginSuccess, onClose }) =
     return handleOAuthLogin(provider, 'Apple');
   };
 
+  // Kakao OAuth2 REST Login (인가 코드 -> 토큰 교환 -> 사용자 프로필 조회)
+  const KAKAO_REST_API_KEY = import.meta.env.VITE_KAKAO_REST_API_KEY || '2d36bc4238028680f271873f2a8219da';
+
+  const exchangeKakaoCode = useCallback(async (code: string, redirectUri: string) => {
+    try {
+      setLoading(true);
+      setErrorMsg(null);
+
+      const tokenBody = new URLSearchParams({
+        grant_type: 'authorization_code',
+        client_id: KAKAO_REST_API_KEY,
+        redirect_uri: redirectUri,
+        code,
+      });
+
+      const tokenRes = await withTimeout(
+        fetch('https://kauth.kakao.com/oauth/token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=utf-8' },
+          body: tokenBody.toString(),
+        }),
+        10000,
+        'kakao/token-timeout'
+      );
+
+      const tokenData = await tokenRes.json();
+      if (!tokenRes.ok || !tokenData.access_token) {
+        throw new Error(tokenData.error_description || tokenData.error || '카카오 인증 토큰 발급에 실패했습니다. 카카오 콘솔 Redirect URI 설정을 확인해 주세요.');
+      }
+
+      const userRes = await withTimeout(
+        fetch('https://kapi.kakao.com/v2/user/me', {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${tokenData.access_token}`,
+            'Content-Type': 'application/x-www-form-urlencoded;charset=utf-8',
+          },
+        }),
+        10000,
+        'kakao/user-timeout'
+      );
+
+      const userData = await userRes.json();
+      if (!userRes.ok || !userData.id) {
+        throw new Error('카카오 사용자 정보를 불러오지 못했습니다.');
+      }
+
+      const kakaoId = String(userData.id);
+      const rawEmail = userData.kakao_account?.email;
+      const nickname =
+        userData.kakao_account?.profile?.nickname ||
+        userData.properties?.nickname ||
+        '카카오 사용자';
+      const resolvedEmail = rawEmail
+        ? String(rawEmail).toLowerCase().trim()
+        : `kakao_${kakaoId}@kakao.user`;
+
+      await finalizeLogin(resolvedEmail, {
+        provider: 'kakao',
+        ownerName: nickname,
+        uid: `kakao_${kakaoId}`,
+      });
+    } catch (err: any) {
+      console.error('Kakao login failed:', err);
+      setErrorMsg(err?.message || '카카오 로그인에 실패했습니다.');
+    } finally {
+      setLoading(false);
+    }
+  }, [KAKAO_REST_API_KEY, finalizeLogin]);
+
+  // 리다이렉트 폴백으로 메인 창에 ?state=walwal_kakao&code=... 가 돌아온 경우 자동 처리
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('state') !== 'walwal_kakao') return;
+
+    const code = params.get('code');
+    const err = params.get('error_description') || params.get('error');
+    const savedRedirectUri = sessionStorage.getItem('WALWAL_KAKAO_REDIRECT_URI') || window.location.origin;
+    window.history.replaceState({}, '', window.location.pathname);
+
+    if (err) {
+      setErrorMsg(`카카오 로그인이 취소되었거나 실패했습니다 (${err})`);
+      return;
+    }
+    if (code) {
+      exchangeKakaoCode(code, savedRedirectUri);
+    }
+  }, [exchangeKakaoCode]);
+
+  const handleKakaoLogin = () => {
+    setErrorMsg(null);
+    const redirectUri = window.location.origin;
+    sessionStorage.setItem('WALWAL_KAKAO_REDIRECT_URI', redirectUri);
+
+    const authUrl =
+      `https://kauth.kakao.com/oauth/authorize` +
+      `?client_id=${encodeURIComponent(KAKAO_REST_API_KEY)}` +
+      `&redirect_uri=${encodeURIComponent(redirectUri)}` +
+      `&response_type=code` +
+      `&state=walwal_kakao`;
+
+    // 팝업 우선 실행 (PWA standalone 세션 이탈 방지), 팝업 차단 시 현재 창 리다이렉트 폴백
+    const width = 460;
+    const height = 660;
+    const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
+    const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
+    const popup = window.open(
+      authUrl,
+      'walwal_kakao_login',
+      `width=${width},height=${height},left=${left},top=${top},scrollbars=yes`
+    );
+
+    if (!popup) {
+      setLoading(true);
+      window.location.href = authUrl;
+      return;
+    }
+
+    setLoading(true);
+    let handled = false;
+
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      if (event.data?.type !== 'WALWAL_KAKAO_OAUTH') return;
+      handled = true;
+      window.removeEventListener('message', onMessage);
+      clearInterval(closeWatch);
+
+      if (event.data.error) {
+        setLoading(false);
+        if (event.data.error !== 'access_denied') {
+          setErrorMsg(`카카오 로그인 실패: ${event.data.error}`);
+        }
+        return;
+      }
+      if (event.data.code) {
+        exchangeKakaoCode(event.data.code, redirectUri);
+      } else {
+        setLoading(false);
+      }
+    };
+
+    window.addEventListener('message', onMessage);
+
+    const closeWatch = setInterval(() => {
+      if (popup.closed) {
+        clearInterval(closeWatch);
+        window.removeEventListener('message', onMessage);
+        if (!handled) {
+          setLoading(false);
+        }
+      }
+    }, 500);
+  };
+
   return (
     <div className="auth-container">
       {/* Decorative Orbs */}
@@ -475,19 +644,6 @@ export const AuthView: React.FC<AuthViewProps> = ({ onLoginSuccess, onClose }) =
               </div>
 
               <div className="auth-social-stack">
-                {/* Sign in with Apple Button */}
-                <button
-                  type="button"
-                  onClick={handleAppleLogin}
-                  disabled={loading}
-                  className="auth-social-btn apple"
-                >
-                  <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                    <path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.08zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z" />
-                  </svg>
-                  <span>{t.auth.continueApple || 'Apple로 계속하기'}</span>
-                </button>
-
                 {/* Google Sign In Button */}
                 <button
                   type="button"
@@ -503,6 +659,33 @@ export const AuthView: React.FC<AuthViewProps> = ({ onLoginSuccess, onClose }) =
                   </svg>
                   <span>{t.auth.continueGoogle || 'Google로 계속하기'}</span>
                 </button>
+                {/* Kakao Sign In Button */}
+                <button
+                  type="button"
+                  onClick={handleKakaoLogin}
+                  disabled={loading}
+                  className="auth-social-btn kakao"
+                >
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="#191919" aria-hidden="true">
+                    <path d="M12 3C6.477 3 2 6.463 2 10.735c0 2.775 1.884 5.21 4.715 6.576-.162.587-.588 2.13-.675 2.463-.107.41.15.404.316.294.13-.087 2.07-1.406 2.905-1.976.885.13 1.8.198 2.739.198 5.523 0 10-3.463 10-7.735S17.523 3 12 3z" />
+                  </svg>
+                  <span>{t.auth.continueKakao || '카카오로 계속하기'}</span>
+                </button>
+
+                {/* Sign in with Apple Button */}
+                <button
+                  type="button"
+                  onClick={handleAppleLogin}
+                  disabled={loading}
+                  className="auth-social-btn apple"
+                >
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.08zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z" />
+                  </svg>
+                  <span>{t.auth.continueApple || 'Apple로 계속하기'}</span>
+                </button>
+
+
               </div>
             </>
           )}

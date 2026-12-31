@@ -34,6 +34,8 @@
   position: relative;
   width: 44px;
   height: 44px;
+  aspect-ratio: 1 / 1;
+  flex-shrink: 0;
   border-radius: 50%;
   border: 2px solid #FFFFFF;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
@@ -60,11 +62,14 @@
   transform: scale(1.08);
 }
 
-/* 아바타 이미지 */
+/* 아바타 이미지 (Leaflet 기본 .leaflet-marker-pane img { width: auto } 오버라이드하여 세로/가로 이미지 모두 1:1 꽉 차게 표시) */
+.leaflet-container .leaflet-marker-pane img.dog-marker-img,
 .dog-marker-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+  width: 100% !important;
+  height: 100% !important;
+  aspect-ratio: 1 / 1;
+  object-fit: cover !important;
+  object-position: center;
   display: block;
 }
 
@@ -217,4 +222,158 @@
 .nearby-guide-desc {
   font-size: 12px;
   color: #121212;
+}
+
+/* --------------------------------------------------------------------------
+   수동 산책 체크인 바 & 위치 공개 동의 모달 (Apple Guideline 5.1.2(i))
+   -------------------------------------------------------------------------- */
+.nearby-checkin-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 10px;
+  border-radius: 14px;
+  background: #f4f4f4;
+}
+
+.nearby-checkin-bar.is-active {
+  background: #f4f4f4;
+}
+
+.nearby-checkin-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #111;
+  min-width: 0;
+}
+
+.nearby-checkin-bar.is-active .nearby-checkin-status {
+  color: #111;
+}
+
+.nearby-checkin-toggle {
+  width: 44px;
+  height: 24px;
+  border-radius: 12px;
+  position: relative;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.2s;
+}
+
+.nearby-checkin-toggle.active {
+  background: #FF9E58;
+}
+
+.nearby-checkin-toggle.inactive {
+  background: #121212;
+  opacity: 0.5;
+}
+
+.nearby-checkin-toggle-knob {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  position: absolute;
+  top: 2px;
+  transition: left 0.2s;
+  background: #fff;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+}
+
+.nearby-checkin-toggle-knob.active {
+  left: 22px;
+}
+
+.nearby-checkin-toggle-knob.inactive {
+  left: 2px;
+}
+
+.nearby-consent-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10500;
+  background: rgba(15, 23, 42, 0.52);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.nearby-consent-modal {
+  width: 100%;
+  max-width: 360px;
+  background: #FFFFFF;
+  border-radius: 22px;
+  padding: 24px 20px 20px;
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.22);
+  text-align: center;
+}
+
+.nearby-consent-icon-wrap {
+  width: 48px;
+  height: 48px;
+  margin: 0 auto 12px;
+  border-radius: 50%;
+  background: #FFF7ED;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nearby-consent-title {
+  font-size: 1rem;
+  font-weight: 800;
+  color: #111827;
+  margin-bottom: 10px;
+}
+
+.nearby-consent-desc {
+  font-size: 0.82rem;
+  line-height: 1.55;
+  color: #334155;
+  margin-bottom: 10px;
+  word-break: keep-all;
+}
+
+.nearby-consent-note {
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: #64748B;
+  background: #F8FAFC;
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 18px;
+  word-break: keep-all;
+}
+
+.nearby-consent-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.nearby-consent-btn {
+  flex: 1;
+  padding: 12px 10px;
+  border-radius: 12px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  border: none;
+}
+
+.nearby-consent-btn.decline {
+  background: #F1F5F9;
+  color: #475569;
+}
+
+.nearby-consent-btn.approve {
+  background: #FF9E58;
+  color: #FFFFFF;
 }

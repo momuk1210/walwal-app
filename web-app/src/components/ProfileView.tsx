@@ -157,7 +157,7 @@ export const ProfileView: React.FC<ProfileViewProps> = () => {
 
   // Form states
   const [formName, setFormName] = useState('');
-  const [formBreed, setFormBreed] = useState(t.profile.breedOptions?.[0] || '골든 리트리버');
+  const [formBreed, setFormBreed] = useState('');
   const [formAge, setFormAge] = useState('1');
   const [formGender, setFormGender] = useState<'male' | 'female'>('male');
   const [formOwnerTitle, setFormOwnerTitle] = useState<'mom' | 'dad'>('mom');
@@ -355,8 +355,7 @@ export const ProfileView: React.FC<ProfileViewProps> = () => {
   // Open Add Modal
   const openAddModal = useCallback(() => {
     setFormName('');
-    const defaultBreed = t.profile.breedOptions?.[0] || '골든 리트리버';
-    setFormBreed(defaultBreed);
+    setFormBreed('');
     setFormAge('1');
     setFormGender('male');
     setFormOwnerTitle('mom');
@@ -364,7 +363,7 @@ export const ProfileView: React.FC<ProfileViewProps> = () => {
     setFormPersonalities(t.profile.presetPersonalities?.slice(0, 2) || []);
     setFormGreeting('');
     setFormAdoptionDate(new Date().toISOString().split('T')[0]);
-    const rec = getBreedRecommendedGoals(defaultBreed);
+    const rec = getBreedRecommendedGoals('');
     setFormWalkGoalDistance(String(rec.distance));
     setFormWalkGoalMinutes(String(rec.minutes));
     setModalMode('add');
@@ -383,7 +382,7 @@ export const ProfileView: React.FC<ProfileViewProps> = () => {
     const file = e.target.files?.[0];
     if (file) {
       try {
-        const compressed = await readFileAsCompressedDataUrl(file, 512, 0.78);
+        const compressed = await readFileAsCompressedDataUrl(file, 512, 0.82, true);
         if (compressed) {
           setFormAvatar(compressed);
         }
@@ -398,7 +397,7 @@ export const ProfileView: React.FC<ProfileViewProps> = () => {
     const file = e.target.files?.[0];
     if (file) {
       try {
-        const newAvatar = await readFileAsCompressedDataUrl(file, 512, 0.78);
+        const newAvatar = await readFileAsCompressedDataUrl(file, 512, 0.82, true);
         if (newAvatar) {
           const updated = pets.map((p, idx) => {
             if (idx === activePetIndex) {
@@ -452,6 +451,22 @@ export const ProfileView: React.FC<ProfileViewProps> = () => {
       alert(t.profile.alertNameRequired || 'Please enter your dog\'s name!');
       return;
     }
+    if (!formBreed.trim()) {
+      alert(
+        language === 'ko'
+          ? '견종을 선택해 주세요!'
+          : language === 'ja'
+            ? '犬種を選択してください！'
+            : language === 'zh'
+              ? '请选择犬种！'
+              : language === 'es'
+                ? '¡Por favor selecciona una raza!'
+                : language === 'fr'
+                  ? 'Veuillez sélectionner une race !'
+                  : 'Please select a breed!'
+      );
+      return;
+    }
 
     const walkGoalDistanceNum = parseFloat(formWalkGoalDistance) || getBreedRecommendedGoals(formBreed).distance;
     const walkGoalMinutesNum = parseInt(formWalkGoalMinutes, 10) || getBreedRecommendedGoals(formBreed).minutes;
@@ -503,13 +518,15 @@ export const ProfileView: React.FC<ProfileViewProps> = () => {
         personality: formPersonalities.length > 0 ? formPersonalities : [t.profile.presetPersonalities?.[0] || '#새로운댕댕이'],
         greeting: formGreeting.trim(),
         adoptionDate: formAdoptionDate || new Date().toISOString().split('T')[0],
+        todayWalkDistance: 0.0,
+        todayWalkMinutes: 0,
         walkDistance: 0.0,
         walkMinutes: 0,
         walkGoalDistance: walkGoalDistanceNum,
         walkGoalMinutes: walkGoalMinutesNum,
         distance: '0m',
-        lat: 37.4200,
-        lng: 127.1267,
+        lat: 0,
+        lng: 0,
         recentThought: language === 'ko' ? '우리 가족이 최고야! 오늘도 재미있게 놀자!' : "My family is the best! Let's play today!",
         detectedEmotion: 'happy',
         soundPattern: language === 'ko' ? '왈! 멍멍!' : 'Woof! Bark!',
@@ -824,7 +841,7 @@ export const ProfileView: React.FC<ProfileViewProps> = () => {
                         {language === 'ko' ? '오늘 산책 거리' : 'Today Walk'}
                       </span>
                       <span className="profile-stat-val-main distance">
-                        {(myDog.todayWalkDistance !== undefined ? myDog.todayWalkDistance : 1.8).toFixed(1)} km
+                        {(myDog.todayWalkDistance ?? 0) === 0 ? '0' : (myDog.todayWalkDistance ?? 0).toFixed(1)} km
                       </span>
                     </div>
                     <div className="profile-stat-line secondary">
@@ -832,7 +849,7 @@ export const ProfileView: React.FC<ProfileViewProps> = () => {
                         {language === 'ko' ? '누적 거리' : 'Total Distance'}
                       </span>
                       <span className="profile-stat-val-sub">
-                        {(myDog.walkDistance !== undefined ? myDog.walkDistance : 35).toFixed(0)} km
+                        {(myDog.walkDistance ?? 0) === 0 ? '0' : (myDog.walkDistance ?? 0).toFixed(1)} km
                       </span>
                     </div>
                   </div>
@@ -857,7 +874,7 @@ export const ProfileView: React.FC<ProfileViewProps> = () => {
                         {language === 'ko' ? '오늘 산책 시간' : 'Today Time'}
                       </span>
                       <span className="profile-stat-val-main time">
-                        {myDog.todayWalkMinutes !== undefined ? myDog.todayWalkMinutes : 45} {language === 'ko' ? '분' : 'min'}
+                        {myDog.todayWalkMinutes ?? 0} {language === 'ko' ? '분' : 'min'}
                       </span>
                     </div>
                     <div className="profile-stat-line secondary">
@@ -865,7 +882,7 @@ export const ProfileView: React.FC<ProfileViewProps> = () => {
                         {language === 'ko' ? '누적 시간' : 'Total Time'}
                       </span>
                       <span className="profile-stat-val-sub">
-                        {myDog.walkMinutes !== undefined ? myDog.walkMinutes : 320} {language === 'ko' ? '분' : 'min'}
+                        {myDog.walkMinutes ?? 0} {language === 'ko' ? '분' : 'min'}
                       </span>
                     </div>
                   </div>
@@ -988,14 +1005,30 @@ export const ProfileView: React.FC<ProfileViewProps> = () => {
                   onChange={(e) => {
                     const newBreed = e.target.value;
                     setFormBreed(newBreed);
-                    if (modalMode === 'add') {
+                    if (modalMode === 'add' && newBreed) {
                       const rec = getBreedRecommendedGoals(newBreed);
                       setFormWalkGoalDistance(String(rec.distance));
                       setFormWalkGoalMinutes(String(rec.minutes));
                     }
                   }}
-                  className="form-input"
+                  className={`form-input ${!formBreed ? 'is-placeholder' : ''}`}
                 >
+                  <option value="" disabled>
+                    {language === 'ko'
+                      ? '견종을 선택하세요'
+                      : language === 'ja'
+                        ? '犬種を選択してください'
+                        : language === 'zh'
+                          ? '请选择犬种'
+                          : language === 'es'
+                            ? 'Selecciona una raza'
+                            : language === 'fr'
+                              ? 'Sélectionnez une race'
+                              : 'Select a breed'}
+                  </option>
+                  {formBreed && !(t.profile.breedOptions || []).includes(formBreed) && (
+                    <option value={formBreed}>{formBreed}</option>
+                  )}
                   {t.profile.breedOptions?.map((b: string) => (
                     <option key={b} value={b}>{b}</option>
                   ))}
